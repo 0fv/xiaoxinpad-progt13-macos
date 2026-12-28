@@ -1,0 +1,103 @@
+# Verified hardware baseline for Lenovo Xiaoxin Pad Pro GT 13 (TB378FC / zhiyu)
+# Extracted from stock QFIL ROM TB378_ZUXOS_2.0.10.360_Tool.7z (Stage 0 offline).
+
+[device]
+model = "TB378FC"
+variant = "TB378FC_PRC"
+codename = "zhiyu"
+uefi_build_tag = "zhiyu_w_prc_wifi_mp260210"
+soc = "SM8750P"
+observed_android_build = "TB378_ZUXOS_2.0.10.360"
+bootloader_unlocked = true
+
+[cpu]
+architecture = "arm64e"
+core_count = 8
+mpidr_list = ["0x00000", "0x00100", "0x00200", "0x00300", "0x00400", "0x00500", "0x10000", "0x10100"]
+arch_timer_hz = 19200000
+scaled_macos_timebase_hz = 24000000
+
+[gic]
+version = 3
+distributor_base = "0x16000000"
+distributor_size = "0x10000"
+redistributor_base = "0x16080000"
+redistributor_size = "0x200000"
+redistributor_stride = "0x40000"
+gunyah_spi_ipi_base = 1008
+
+[display]
+panel = "CSOT 13-inch NT36526 3504x2190 144Hz Dual-DSI DSC Video"
+panel_node = "mdss_dsi_zhiyu_nt36526_csot_dsc_vid"
+panel_xml = "Panel_zhiyu_nt36526_csot_dsc_video_panel.xml"
+framebuffer_base = "0xfc800000"
+framebuffer_aperture = "0x2b00000"
+width = 3504
+height = 2190
+stride = 14016
+physical_mm = [280, 175]
+pixel_format = "a8r8g8b8"
+te_gpio = 86
+reset_gpio = 98
+backlight_ic = "aw99706b (dual: main + slave)"
+backlight_i2c_addr = "0x76"
+
+[uefi]
+baseline = "sunflower2333/mu_wide_platforms"
+device_pkg = "Platforms/PakalaPkg/Device/lenovo-y700g4"
+stock_fd_base = "0xa7000000"
+stock_fd_size = "0x00400000"
+fd_base = "0xff300000"
+fd_size = "0x00400000"
+boot_partition_max_bytes = 100663296
+boot_header_version = 4
+ramdisk_ignored_by_abl = true
+
+[storage]
+ufs_host_base = "0x1d84000"
+ufs_phy_base = "0x1d80000"
+ufs_irq_spi = 265
+ufs_gcc_page = "0x177000"
+ufs_smmu_base = "0x15000000"
+ufs_smmu_size = "0x100000"
+ufs_smmu_sid = "0x60"
+
+[usb]
+dwc3_base = "0x0a600000"
+qscratch_base = "0x0a6f8800"
+gcc_page = "0x139000"
+smmu_sid = "0x40"
+irq_spi = 133
+
+[touch]
+compatible = "novatek,NVT-ts-spi"
+spi_bus = "qupv3_se4_spi"
+spi_max_hz = 9600000
+reset_gpio = 161
+irq_gpio = 162
+pen_support = true
+
+[audio]
+smartpa = "awinic,aw882xx_smartpa"
+smartpa_i2c_bus = "qupv3_se5_i2c"
+smartpa_addrs = ["0x34", "0x35", "0x36", "0x37"]
+codec = "wcd939x"
+adsp_base = "0x9ee00000"
+adsp_size = "0x3a80000"
+
+[wifi_bt]
+wlan_compatible = "qcom,cnss-peach"
+bt_compatible = "bt_peach"
+
+[keyboard]
+compatible = "lenovo,lenovo_keyboard"
+uart_tx_gpio = 42
+uart_rx_gpio = 43
+power_en_gpio = 81
+plug_gpio = 31
+uart_wake_gpio = 87
+tx_en_gpio = 29
+
+[hall]
+compatible = "qcom,hall_detect"
+irq_gpios = [172, 171, 97]

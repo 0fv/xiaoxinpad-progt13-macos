@@ -1,0 +1,43 @@
+// SPDX-License-Identifier: BSD-3-Clause
+//
+// Lenovo Xiaoxin Pad Pro GT 13 (TB378FC / zhiyu, SM8750P)
+// device tree for UniXNU macOS 27.3 (26C5035r).
+
+/dts-v1/;
+/include/ "sm8750.dtsi"
+
+/ {
+	model = "Lenovo Xiaoxin Pad Pro GT 13";
+	compatible = "lenovo,zhiyu", "qcom,sm8750";
+
+	// High DDR window; DarwinBoot publishes firmware reservations and outside
+	// RAM via /chosen. Verify exact upper bound against live /sys/firmware/fdt
+	// for 8/12/16 GB RAM SKUs.
+	memory@8c0000000 {
+		device_type = "memory";
+		reg = <0x8 0xc0000000 0x3 0x40000000>;
+	};
+
+	chosen {
+		#address-cells = <2>;
+		#size-cells = <2>;
+		ranges;
+
+		framebuffer@fc800000 {
+			compatible = "simple-framebuffer";
+			reg = <0x0 0xfc800000 0x0 0x02b00000>;
+			width = <3504>;
+			height = <2190>;
+			stride = <(3504 * 4)>;
+			format = "a8r8g8b8";
+		};
+	};
+};
+
+&ufs_mem_hc {
+	status = "okay";
+};
+
+&ufs_mem_phy {
+	status = "okay";
+};
