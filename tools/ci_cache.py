@@ -71,7 +71,7 @@ def cmd_key(github_output: Path | None) -> None:
 
 def cmd_adopt(key: str, github_output: Path | None) -> None:
     hit = "false"
-    for build_dir in WORK_UX.glob("out/tb322fc/*/tb322fc_macos"):
+    for build_dir in WORK_UX.glob("out/tb378fc/*/tb322fc_macos"):
         stamp = build_dir / ".ci-cache/xnu-state.json"
         if not stamp.is_file():
             continue
@@ -99,7 +99,7 @@ def cmd_adopt(key: str, github_output: Path | None) -> None:
 
 
 def cmd_record(key: str) -> None:
-    for build_dir in WORK_UX.glob("out/tb322fc/*/tb322fc_macos"):
+    for build_dir in WORK_UX.glob("out/tb378fc/*/tb322fc_macos"):
         cache_dir = build_dir / ".ci-cache"
         cache_dir.mkdir(parents=True, exist_ok=True)
         (cache_dir / "xnu-state.json").write_text(json.dumps({"key": key}, indent=2) + "\n")

@@ -41,7 +41,7 @@ def verify_lock() -> None:
 
 def sync_device_scripts() -> None:
     """Refresh device archive scripts into any cached build tree before invoking unixnu."""
-    for tree in WORK_UX.glob("out/tb322fc/*/tb322fc_macos/tree"):
+    for tree in WORK_UX.glob("out/tb378fc/*/tb322fc_macos/tree"):
         dst = tree / "scripts"
         if not dst.is_dir():
             continue
@@ -72,7 +72,7 @@ def build_native() -> Path:
     )
     kernel = (
         WORK_UX
-        / f"out/tb322fc/{os_profile}/tb322fc_macos/tree/build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837/mach.development.bcm2837.unstripped.noctf"
+        / f"out/tb378fc/{os_profile}/tb322fc_macos/tree/build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837/mach.development.bcm2837.unstripped.noctf"
     )
     if not kernel.is_file():
         raise SystemExit(f"Native kernel missing: {kernel}")
@@ -105,7 +105,7 @@ def build_prelink() -> tuple[Path, Path]:
     os_profile = LOCK["os_profile"]
     env = dict(os.environ, UNIXNU_DEVICE=str(ROOT))
     run(["./unixnu", "build", "prelink", "-D", str(ROOT), "--os", os_profile], cwd=WORK_UX, env=env)
-    out_dir = WORK_UX / f"out/tb322fc/{os_profile}/tb322fc_macos"
+    out_dir = WORK_UX / f"out/tb378fc/{os_profile}/tb322fc_macos"
     matches = list(out_dir.rglob("kernel.macho"))
     if not matches:
         raise SystemExit(f"Prelinked kernel.macho not found under {out_dir}")
