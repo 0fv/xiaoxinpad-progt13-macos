@@ -1,9 +1,8 @@
 // SPDX-License-Identifier: BSD-2-Clause-Patent
-// TB322FC (SM8750P) Awinic AW99706 panel backlight driver for native macOS 27.3:
-//   - I2C10 (QUP2 SE2): TLMM GPIO 8 (SDA) / GPIO 9 (SCL), open-drain bit-banged I2C
-//     via BitI2c.h, restoring original TLMM pin mux after every burst (zero QUP clocks touched).
-//   - Chip address: 0x76, Chip ID reg 0x11 == 0x07 (AW99706_ID).
-//   - Enable GPIO: TLMM GPIO 88 (active high, left on by UEFI; read-only check).
+// TB378FC (SM8750P / zhiyu) dual Awinic AW99706B panel backlight driver for native macOS 27.3:
+//   - Main  I2C10 (QUP2 SE2): TLMM GPIO 8 (SDA) / GPIO 9 (SCL), addr 0x76, HWEN GPIO 88
+//   - Slave I2C8  (QUP2 SE0): TLMM GPIO 0 (SDA) / GPIO 1 (SCL), addr 0x76 (shared HWEN GPIO 88)
+//   - Open-drain bit-banged I2C via BitI2c.h, restoring original TLMM pin mux after every burst.
 //   - Brightness: 12-bit 0..4095 via reg 0x04 (MSB [3:0]) and reg 0x05 (LSB [7:0]),
 //     backlight enable via reg 0x0d bit 7 (never touches MTP regs 0x1e/0x1f).
 //   - Exposes macOS 27.3 CoreBrightness / BrightnessControl properties
@@ -53,9 +52,11 @@ constexpr uint32_t kOeBit = 1u << 9;
 constexpr uint32_t kEgpioPresent = 1u << 11;
 constexpr uint32_t kEgpioEnable  = 1u << 12;
 
-constexpr unsigned kGpioSda  = 8u;   /* i2c10 SDA (QUP2 SE2, sm8750.dtsi:4100) */
-constexpr unsigned kGpioScl  = 9u;   /* i2c10 SCL (QUP2 SE2, sm8750.dtsi:4100) */
-constexpr unsigned kGpioHwen = 88u;  /* aw99706_bl_active (elden.dts:1488) */
+constexpr unsigned kGpioSda      = 8u;   /* i2c10 SDA (QUP2 SE2, aw99706b_main) */
+constexpr unsigned kGpioScl      = 9u;   /* i2c10 SCL (QUP2 SE2, aw99706b_main) */
+constexpr unsigned kGpioSlaveSda = 0u;   /* i2c8  SDA (QUP2 SE0, aw99706b_slave) */
+constexpr unsigned kGpioSlaveScl = 1u;   /* i2c8  SCL (QUP2 SE0, aw99706b_slave) */
+constexpr unsigned kGpioHwen     = 88u;  /* pmx_bl bl_active (dtbo_60.dts) */
 
 constexpr uint8_t kAwAddr     = 0x76u;
 constexpr uint8_t kAwRegBrtHi = 0x04u;
@@ -111,6 +112,14 @@ AwBus gBus = {{kGpioSda, nullptr, 0, 0, 0},
               5u,
               false,
               false};
+
+AwBus gSlaveBus = {{kGpioSlaveSda, nullptr, 0, 0, 0},
+                   {kGpioSlaveScl, nullptr, 0, 0, 0},
+                   {kGpioHwen, nullptr, 0, 0, 0},
+                   {},
+                   5u,
+                   false,
+                   false};
 
 uint32_t gBacklightStarted = 0;
 uint32_t gLevel = 2u; /* 0 = off, 1 = survey only, 2 = full control */
@@ -171,54 +180,56 @@ void delayUs(void *, unsigned us)
     IODelay(us);
 }
 
-void busAcquire(void)
+void busAcquire(AwBus &bus)
 {
-    if (gBus.muxed) return;
-    gBus.sda.savedCtl = rd32(gBus.sda.va + kRegCtl);
-    gBus.sda.savedIo  = rd32(gBus.sda.va + kRegIo);
-    gBus.scl.savedCtl = rd32(gBus.scl.va + kRegCtl);
-    gBus.scl.savedIo  = rd32(gBus.scl.va + kRegIo);
-    wr32(gBus.sda.va + kRegIo, 0u);
-    wr32(gBus.sda.va + kRegCtl, openDrainCtl(gBus.sda, false));
-    wr32(gBus.scl.va + kRegIo, 0u);
-    wr32(gBus.scl.va + kRegCtl, openDrainCtl(gBus.scl, false));
-    gBus.muxed = true;
-    IODelay(2u * gBus.halfUs);
+    if (bus.muxed) return;
+    bus.sda.savedCtl = rd32(bus.sda.va + kRegCtl);
+    bus.sda.savedIo  = rd32(bus.sda.va + kRegIo);
+    bus.scl.savedCtl = rd32(bus.scl.va + kRegCtl);
+    bus.scl.savedIo  = rd32(bus.scl.va + kRegIo);
+    wr32(bus.sda.va + kRegIo, 0u);
+    wr32(bus.sda.va + kRegCtl, openDrainCtl(bus.sda, false));
+    wr32(bus.scl.va + kRegIo, 0u);
+    wr32(bus.scl.va + kRegCtl, openDrainCtl(bus.scl, false));
+    bus.muxed = true;
+    IODelay(2u * bus.halfUs);
 }
 
-void busRelease(void)
+void busRelease(AwBus &bus)
 {
-    if (!gBus.muxed) return;
-    wr32(gBus.sda.va + kRegIo, gBus.sda.savedIo & 2u);
-    wr32(gBus.sda.va + kRegCtl, gBus.sda.savedCtl);
-    wr32(gBus.scl.va + kRegIo, gBus.scl.savedIo & 2u);
-    wr32(gBus.scl.va + kRegCtl, gBus.scl.savedCtl);
-    gBus.muxed = false;
+    if (!bus.muxed) return;
+    wr32(bus.sda.va + kRegIo, bus.sda.savedIo & 2u);
+    wr32(bus.sda.va + kRegCtl, bus.sda.savedCtl);
+    wr32(bus.scl.va + kRegIo, bus.scl.savedIo & 2u);
+    wr32(bus.scl.va + kRegCtl, bus.scl.savedCtl);
+    bus.muxed = false;
 }
 
-bool awReadReg(uint8_t reg, uint8_t *val)
+bool awReadReg(AwBus &bus, uint8_t reg, uint8_t *val)
 {
-    if (!gBus.usable) return false;
-    busAcquire();
-    const I2c rc = gBus.i2c.writeRead(kAwAddr, &reg, 1u, val, 1u);
+    if (!bus.usable) return false;
+    busAcquire(bus);
+    const I2c rc = bus.i2c.writeRead(kAwAddr, &reg, 1u, val, 1u);
     if (rc != I2c::ok) {
-        IOLog("TB322FC Backlight: read reg 0x%02x failed (%s)\n", reg, i2cName(rc));
+        IOLog("TB378FC Backlight: read reg 0x%02x (gpio%u/%u) failed (%s)\n",
+              reg, bus.sda.gpio, bus.scl.gpio, i2cName(rc));
         return false;
     }
     return true;
 }
 
-bool awWriteReg(uint8_t reg, uint8_t val)
+bool awWriteReg(AwBus &bus, uint8_t reg, uint8_t val)
 {
-    if (!gBus.usable || gLevel < 2u) return false;
+    if (!bus.usable || gLevel < 2u) return false;
     if (reg != kAwRegBrtHi && reg != kAwRegBrtLo && reg != kAwRegCfgD) {
         return false;
     }
-    busAcquire();
+    busAcquire(bus);
     const uint8_t buf[2] = {reg, val};
-    const I2c rc = gBus.i2c.write(kAwAddr, buf, 2u);
+    const I2c rc = bus.i2c.write(kAwAddr, buf, 2u);
     if (rc != I2c::ok) {
-        IOLog("TB322FC Backlight: write reg 0x%02x=0x%02x failed (%s)\n", reg, val, i2cName(rc));
+        IOLog("TB378FC Backlight: write reg 0x%02x=0x%02x (gpio%u/%u) failed (%s)\n",
+              reg, val, bus.sda.gpio, bus.scl.gpio, i2cName(rc));
         return false;
     }
     return true;
@@ -344,15 +355,25 @@ bool Tb322fcBacklight::applyCodeLocked(uint16_t code)
     if (code > kBrtMax) code = kBrtMax;
     const uint8_t hi = (uint8_t)((code >> 8) & 0x0fu);
     const uint8_t lo = (uint8_t)(code & 0xffu);
-    bool ok = awWriteReg(kAwRegBrtHi, hi) && awWriteReg(kAwRegBrtLo, lo);
+    bool ok = awWriteReg(gBus, kAwRegBrtHi, hi) && awWriteReg(gBus, kAwRegBrtLo, lo);
     if (ok && !fLit) {
         uint8_t cfgd = 0;
-        if (awReadReg(kAwRegCfgD, &cfgd)) {
-            ok = awWriteReg(kAwRegCfgD, (uint8_t)(cfgd | kAwBlEnMask));
+        if (awReadReg(gBus, kAwRegCfgD, &cfgd)) {
+            ok = awWriteReg(gBus, kAwRegCfgD, (uint8_t)(cfgd | kAwBlEnMask));
             if (ok) fLit = true;
         }
     }
-    busRelease();
+    busRelease(gBus);
+    if (gSlaveBus.usable) {
+        bool slaveOk = awWriteReg(gSlaveBus, kAwRegBrtHi, hi) && awWriteReg(gSlaveBus, kAwRegBrtLo, lo);
+        if (slaveOk && fLit) {
+            uint8_t scfgd = 0;
+            if (awReadReg(gSlaveBus, kAwRegCfgD, &scfgd) && !(scfgd & kAwBlEnMask)) {
+                (void)awWriteReg(gSlaveBus, kAwRegCfgD, (uint8_t)(scfgd | kAwBlEnMask));
+            }
+        }
+        busRelease(gSlaveBus);
+    }
     if (ok) {
         fCode = code;
     }
@@ -367,16 +388,30 @@ bool Tb322fcBacklight::setPowerLocked(bool on)
     if (on) {
         const uint8_t hi = (uint8_t)((fCode >> 8) & 0x0fu);
         const uint8_t lo = (uint8_t)(fCode & 0xffu);
-        ok = awWriteReg(kAwRegBrtHi, hi) && awWriteReg(kAwRegBrtLo, lo) &&
-             awReadReg(kAwRegCfgD, &cfgd) &&
-             awWriteReg(kAwRegCfgD, (uint8_t)(cfgd | kAwBlEnMask));
+        ok = awWriteReg(gBus, kAwRegBrtHi, hi) && awWriteReg(gBus, kAwRegBrtLo, lo) &&
+             awReadReg(gBus, kAwRegCfgD, &cfgd) &&
+             awWriteReg(gBus, kAwRegCfgD, (uint8_t)(cfgd | kAwBlEnMask));
         if (ok) fLit = true;
     } else {
-        ok = awReadReg(kAwRegCfgD, &cfgd) &&
-             awWriteReg(kAwRegCfgD, (uint8_t)(cfgd & ~kAwBlEnMask));
+        ok = awReadReg(gBus, kAwRegCfgD, &cfgd) &&
+             awWriteReg(gBus, kAwRegCfgD, (uint8_t)(cfgd & ~kAwBlEnMask));
         if (ok) fLit = false;
     }
-    busRelease();
+    busRelease(gBus);
+    if (gSlaveBus.usable) {
+        uint8_t scfgd = 0;
+        if (on) {
+            const uint8_t hi = (uint8_t)((fCode >> 8) & 0x0fu);
+            const uint8_t lo = (uint8_t)(fCode & 0xffu);
+            (void)(awWriteReg(gSlaveBus, kAwRegBrtHi, hi) && awWriteReg(gSlaveBus, kAwRegBrtLo, lo) &&
+                   awReadReg(gSlaveBus, kAwRegCfgD, &scfgd) &&
+                   awWriteReg(gSlaveBus, kAwRegCfgD, (uint8_t)(scfgd | kAwBlEnMask)));
+        } else {
+            (void)(awReadReg(gSlaveBus, kAwRegCfgD, &scfgd) &&
+                   awWriteReg(gSlaveBus, kAwRegCfgD, (uint8_t)(scfgd & ~kAwBlEnMask)));
+        }
+        busRelease(gSlaveBus);
+    }
     return ok;
 }
 
@@ -385,11 +420,11 @@ bool Tb322fcBacklight::start(IOService *provider)
     if (!IOService::start(provider)) return false;
 
     if (!mapPin(gBus.sda) || !mapPin(gBus.scl) || !mapPin(gBus.hwen)) {
-        IOLog("TB322FC Backlight: TLMM pin mapping failed\n");
+        IOLog("TB378FC Backlight: TLMM pin mapping failed\n");
         return false;
     }
     if (pinForeign(gBus.sda) || pinForeign(gBus.scl)) {
-        IOLog("TB322FC Backlight: i2c10 pins owned by LPI TLMM, aborting\n");
+        IOLog("TB378FC Backlight: i2c10 pins owned by LPI TLMM, aborting\n");
         return false;
     }
 
@@ -398,17 +433,34 @@ bool Tb322fcBacklight::start(IOService *provider)
     gBus.usable = true;
 
     uint8_t chipId = 0, brtHi = 0, brtLo = 0, cfgD = 0;
-    const bool probed = awReadReg(kAwRegId, &chipId) &&
-                        awReadReg(kAwRegBrtHi, &brtHi) &&
-                        awReadReg(kAwRegBrtLo, &brtLo) &&
-                        awReadReg(kAwRegCfgD, &cfgD);
-    busRelease();
+    const bool probed = awReadReg(gBus, kAwRegId, &chipId) &&
+                        awReadReg(gBus, kAwRegBrtHi, &brtHi) &&
+                        awReadReg(gBus, kAwRegBrtLo, &brtLo) &&
+                        awReadReg(gBus, kAwRegCfgD, &cfgD);
+    busRelease(gBus);
 
     const uint32_t hwenLevel = (rd32(gBus.hwen.va + kRegIo) & 1u);
     if (!probed || chipId != kAwChipId) {
-        IOLog("TB322FC Backlight: AW99706 probe failed (probed=%u id=0x%02x want=0x%02x hwen=%u)\n",
+        IOLog("TB378FC Backlight: AW99706B main probe failed (probed=%u id=0x%02x want=0x%02x hwen=%u)\n",
               probed ? 1u : 0u, chipId, kAwChipId, hwenLevel);
         return false;
+    }
+
+    /* Probe dual AW99706B slave on I2C8 (QUP2 SE0, GPIO 0/1) addr 0x76. */
+    uint8_t slaveId = 0;
+    bool slaveReady = false;
+    if (mapPin(gSlaveBus.sda) && mapPin(gSlaveBus.scl) &&
+        !pinForeign(gSlaveBus.sda) && !pinForeign(gSlaveBus.scl)) {
+        const LineIo sio = {&gSlaveBus, lineSda, lineScl, readSda, readScl, delayUs};
+        gSlaveBus.i2c.configure(sio, gSlaveBus.halfUs, 20000u);
+        gSlaveBus.usable = true;
+        slaveReady = awReadReg(gSlaveBus, kAwRegId, &slaveId) && slaveId == kAwChipId;
+        busRelease(gSlaveBus);
+        if (!slaveReady) {
+            gSlaveBus.usable = false;
+            IOLog("TB378FC Backlight: AW99706B slave on i2c8 (gpio0/1) not matched (id=0x%02x); running main-only\n",
+                  slaveId);
+        }
     }
 
     uint16_t foundCode = (uint16_t)(((uint16_t)(brtHi & 0x0fu) << 8) | brtLo);
@@ -417,8 +469,8 @@ bool Tb322fcBacklight::start(IOService *provider)
     fLit = (cfgD & kAwBlEnMask) != 0u;
     fReady = true;
 
-    IOLog("TB322FC Backlight: AW99706 ready on i2c10 (gpio8/9) addr=0x76 id=0x%02x code=%u/%u en=%u hwen=%u\n",
-          chipId, fCode, kBrtMax, fLit ? 1u : 0u, hwenLevel);
+    IOLog("TB378FC Backlight: AW99706B ready on i2c10 (gpio8/9) id=0x%02x slave=%u(id=0x%02x) code=%u/%u en=%u hwen=%u\n",
+          chipId, slaveReady ? 1u : 0u, slaveId, fCode, kBrtMax, fLit ? 1u : 0u, hwenLevel);
 
     publishDisplayParams(fCode);
     if (gLevel >= 2u) {

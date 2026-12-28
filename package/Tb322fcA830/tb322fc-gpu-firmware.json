@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
-  "board": "tb322fc",
+  "board": "tb378fc",
   "soc": "SM8750P",
-  "notes": "Verified SHA-256 pins for Lenovo Legion Tab Y700 Gen 4 (TB322FC / elden) Adreno 830 firmware. Vendor binaries are never committed; staged privately at build time via TB322FC_GPU_FW_DIR.",
+  "notes": "Verified SHA-256 pins for Lenovo Xiaoxin Pad Pro GT 13 (TB378FC / zhiyu) Adreno 830 firmware (stock TB378_ZUXOS_2.0.10.360). Vendor binaries are never committed; staged privately at build time via TB322FC_GPU_FW_DIR.",
   "firmware": {
     "files": {
       "gen80000_gmu.bin": {
@@ -29,7 +29,7 @@
       "gen80000_zap.mbn": {
         "source": "qcom/sm8750/gen80000_zap.mbn",
         "bytes": 12088,
-        "sha256": "1dc9a3f5287ee2536a2e584f7740d388c9ea015a92c65e53061e9c18ec1e2532",
+        "sha256": "c2c57e4c84c0a01985927c8e9cc5fed4cf5ed768c5e959063e3223c03ead6716",
         "symbol": "native_adreno_zap_image",
         "header": "ZAP"
       }
