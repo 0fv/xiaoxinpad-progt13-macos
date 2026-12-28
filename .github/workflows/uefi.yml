@@ -26,7 +26,7 @@ env:
 
 jobs:
   uefi:
-    runs-on: macos-15
+    runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:
       - name: Check out UniXNU-tb378fc
@@ -53,14 +53,13 @@ jobs:
           persist-credentials: false
       - name: Install EDK2 LLVM/LLD and FAT tools
         run: |
-          brew install llvm@22 lld@22 mtools dtc nasm acpica
-          llvm=$(brew --prefix llvm@22)
-          lld=$(brew --prefix lld@22)
-          mkdir -p .cache/edk2-llvm22
-          for tool in clang llvm-lib llvm-rc; do
-            ln -sfn "$llvm/bin/$tool" ".cache/edk2-llvm22/$tool"
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential uuid-dev clang lld llvm mtools nasm acpica-tools device-tree-compiler
+          mkdir -p .cache/edk2-llvm
+          for tool in clang llvm-lib llvm-rc lld-link; do
+            ln -sfn "$(command -v "$tool")" ".cache/edk2-llvm/$tool"
           done
-          ln -sfn "$lld/bin/lld-link" ".cache/edk2-llvm22/lld-link"
       - name: Build UEFI Phase 1 (RAM-boot menu test image)
         if: ${{ inputs.phase == '1' || inputs.phase == 'both' }}
         run: |
@@ -68,7 +67,7 @@ jobs:
             --phase 1 \
             --mu .work/mu_wide_platforms \
             --unixnu .work/UniXNU \
-            --toolchain .cache/edk2-llvm22 \
+            --toolchain .cache/edk2-llvm \
             --target "${{ inputs.target }}" \
             --out out/uefi \
             --jobs 4
@@ -79,7 +78,7 @@ jobs:
             --phase 2 \
             --mu .work/mu_wide_platforms \
             --unixnu .work/UniXNU \
-            --toolchain .cache/edk2-llvm22 \
+            --toolchain .cache/edk2-llvm \
             --target "${{ inputs.target }}" \
             --out out/uefi \
             --jobs 4
