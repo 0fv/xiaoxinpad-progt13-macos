@@ -1,14 +1,15 @@
 // SPDX-License-Identifier: BSD-2-Clause-Patent
-// TB322FC (Lenovo Legion Tab Y700 Gen 4) dual Awinic AW88461 (PID 0x2308) I2S speaker amplifiers.
+// TB378FC (Lenovo Xiaoxin Pad Pro GT 13 / zhiyu) quad Awinic AW88480 (aw882xx_smartpa) speaker amplifiers.
 //
-// Hardware facts (elden.dts:1395-1417, aw88461.c, y700-gen4-speakers.bin):
-//   - I2C bus: i2c9 -> TLMM GPIO 4 (SDA), GPIO 5 (SCL), bit-banged open-drain via BitI2c.h,
-//     restoring QUP2 SE1 pin CTL after every burst.
-//   - Left amp:  addr 0x34, reset TLMM GPIO 120 (active-low), ACF dev_index 0
-//   - Right amp: addr 0x37, reset TLMM GPIO 128 (active-low), ACF dev_index 1
-//   - Register format: 8-bit reg address, 16-bit big-endian value.
-//   - Power sequencing (patch 0068): start() MUST be called AFTER Secondary MI2S BE graph starts
-//     so 1.536 MHz BCLK is live when AW88461 locks its PLL.
+// Hardware facts (dtbo_60.dts fragment@94, vboot_dtb_06.dts qupv3_se5_i2c, aw882xx_acf.bin):
+//   - I2C bus: i2c5 (QUP1 SE5) -> TLMM GPIO 52 (SDA), GPIO 53 (SCL), bit-banged open-drain via BitI2c.h.
+//   - 4 amps:
+//       Spk0 (ch0): addr 0x35, reset TLMM GPIO 128 (0x80), ACF dev_index 0
+//       Spk1 (ch1): addr 0x34, reset TLMM GPIO 106 (0x6a), ACF dev_index 1
+//       Spk2 (ch2): addr 0x36, reset TLMM GPIO 120 (0x78), ACF dev_index 2
+//       Spk3 (ch3): addr 0x37, reset TLMM GPIO 108 (0x6c), ACF dev_index 3
+//   - Note: stock aw882xx_acf.bin (5204 B) uses ACF dataType=7 ([AWEN][0.0.1] AW88480);
+//     Stage 3B hardware bring-up will verify AW88480 chip ID and register/ACF profile loading.
 #include <IOKit/IODeviceMemory.h>
 #include <IOKit/IOLib.h>
 #include <IOKit/IOLocks.h>
@@ -23,10 +24,12 @@
 namespace {
 
 constexpr uint64_t kTlmmBasePa = 0x0f100000ull;
-constexpr uint32_t kPinSda = 4u;
-constexpr uint32_t kPinScl = 5u;
-constexpr uint32_t kPinResetLeft = 120u;
-constexpr uint32_t kPinResetRight = 128u;
+constexpr uint32_t kPinSda = 52u;   /* i2c5 (QUP1 SE5) SDA */
+constexpr uint32_t kPinScl = 53u;   /* i2c5 (QUP1 SE5) SCL */
+constexpr uint32_t kPinResetSpk0 = 128u;  /* 0x35 ch0 (0x80) */
+constexpr uint32_t kPinResetSpk1 = 106u;  /* 0x34 ch1 (0x6a) */
+constexpr uint32_t kPinResetSpk2 = 120u;  /* 0x36 ch2 (0x78) */
+constexpr uint32_t kPinResetSpk3 = 108u;  /* 0x37 ch3 (0x6c) */
 
 constexpr uint8_t kRegId = 0x00u;
 constexpr uint8_t kRegSysSt = 0x01u;
@@ -83,9 +86,11 @@ bool gBusMuxed = false;
 int gVolumePercent = 80;
 bool gMuted = false;
 
-AmpDev gAmps[2] = {
-    {"Left", 0x34u, 0u, kPinResetLeft},
-    {"Right", 0x37u, 1u, kPinResetRight},
+AmpDev gAmps[4] = {
+    {"Spk0", 0x35u, 0u, kPinResetSpk0},
+    {"Spk1", 0x34u, 1u, kPinResetSpk1},
+    {"Spk2", 0x36u, 2u, kPinResetSpk2},
+    {"Spk3", 0x37u, 3u, kPinResetSpk3},
 };
 
 inline uint32_t rd32(uintptr_t addr)
@@ -489,12 +494,12 @@ extern "C" int tb322fc_aw88461_init(void)
     gBusReady = true;
 
     static const uint8_t kAcfSha[32] = {
-        0x9f,0x2a,0x14,0xb4,0x14,0x8c,0x7d,0xc4,0xbc,0x54,0xf3,0xa3,0x8d,0x85,0x9a,0x49,
-        0x39,0x10,0x1e,0x0e,0x32,0x38,0x7a,0x62,0x6d,0x62,0x23,0x7b,0x88,0x07,0x4b,0xb4,
+        0xd8,0x90,0x4a,0xb3,0x8a,0x79,0x13,0x62,0x6f,0xf7,0xe5,0xee,0x4e,0xce,0x32,0x30,
+        0x17,0x6d,0x0a,0x9e,0x95,0xbb,0x1b,0xd3,0x20,0xd5,0xa2,0xc5,0x39,0xf7,0xf3,0x6d,
     };
     uint8_t *acfData = nullptr;
     uint32_t acfLen = 0;
-    if (tb322fc_addon_fw_load("firmware/awinic/y700-gen4-speakers.bin", 1792u, kAcfSha,
+    if (tb322fc_addon_fw_load("firmware/awinic/y700-gen4-speakers.bin", 5204u, kAcfSha,
                               &acfData, &acfLen) != 0 || !acfData) {
         IOLockUnlock(gLock);
         IOLog("TB322FC Audio: failed to load AW88461 ACF from GpuAddon\n");
