@@ -22,7 +22,7 @@ from tb322fc_archive_util import (
 
 EXPECTED_FW_NAME = "novatek_ts_csot_3k_fw.bin"
 EXPECTED_FW_LEN = 253952
-EXPECTED_FW_SHA256 = "413216d0e8738078414fa681262439ab6d1c181f02974215e0394f102fcc08dc"
+EXPECTED_FW_SHA256 = "cf56ed4a449e34e31415f3f739685cbc4b072022f142910bfd22b4a132a2ef02"
 
 
 def emit_fw_c(fw_dir: Path, out_c: Path) -> None:

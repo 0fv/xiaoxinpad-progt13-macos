@@ -147,10 +147,10 @@ def build_gpu_addon(metal_bundle: Path, apfs_shim: Path, out_path: Path) -> None
     if fw_env:
         fw_root = Path(fw_env)
         fw_pins = [
-            ("novatek_ts_csot_3k_fw.bin", 253952, "413216d0e8738078414fa681262439ab6d1c181f02974215e0394f102fcc08dc"),
-            ("awinic/y700-gen4-speakers.bin", 1792, "9f2a14b4148c7dc4bc54f3a38d859a4939101e0e32387a626d62237b88074bb4"),
-            ("qca/brhbtfw20.tlv", 219296, "837aea39d33e95a4ba272ef2a2306e5ecf9848853332d2f7b8002901d6af771d"),
-            ("qca/brhbtnv20.bin", 13319, "f91354b0872f1f7680142df6852b2c8e67e3151ee2ad406b3d183a2fb539702e"),
+            ("novatek_ts_csot_3k_fw.bin", 253952, "cf56ed4a449e34e31415f3f739685cbc4b072022f142910bfd22b4a132a2ef02"),
+            ("awinic/y700-gen4-speakers.bin", 5204, "d8904ab38a7913626ff7e5ee4ece3230176d0a9e95bb1bd320d5a2c539f7f36d"),
+            ("qca/brhbtfw20.tlv", 253884, "13cb33cc0a31f12756d000ef678500849a124a98810dd616823c679309b3acfb"),
+            ("qca/brhbtnv20.bin", 14139, "db53b821cef51857b86b6748f4f8e510d1746aeba9e6e02eead5288fd2ac4287"),
         ]
         for rel, exp_len, exp_sha in fw_pins:
             p = fw_root / rel

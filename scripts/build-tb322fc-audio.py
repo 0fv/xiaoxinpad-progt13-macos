@@ -22,8 +22,8 @@ from tb322fc_archive_util import (
 )
 
 EXPECTED_ACF_REL = "awinic/y700-gen4-speakers.bin"
-EXPECTED_ACF_LEN = 1792
-EXPECTED_ACF_SHA256 = "9f2a14b4148c7dc4bc54f3a38d859a4939101e0e32387a626d62237b88074bb4"
+EXPECTED_ACF_LEN = 5204
+EXPECTED_ACF_SHA256 = "d8904ab38a7913626ff7e5ee4ece3230176d0a9e95bb1bd320d5a2c539f7f36d"
 
 
 def emit_acf_c(fw_dir: Path, out_c: Path) -> None:

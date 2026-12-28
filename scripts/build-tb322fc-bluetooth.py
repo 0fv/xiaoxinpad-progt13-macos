@@ -22,10 +22,10 @@ from tb322fc_archive_util import (
 )
 
 BT_FW_SPECS = [
-    ("qca/brhbtfw20.tlv", "tb322fc_bt_fw", 219296,
-     "837aea39d33e95a4ba272ef2a2306e5ecf9848853332d2f7b8002901d6af771d"),
-    ("qca/brhbtnv20.bin", "tb322fc_bt_nvm", 13319,
-     "f91354b0872f1f7680142df6852b2c8e67e3151ee2ad406b3d183a2fb539702e"),
+    ("qca/brhbtfw20.tlv", "tb322fc_bt_fw", 253884,
+     "13cb33cc0a31f12756d000ef678500849a124a98810dd616823c679309b3acfb"),
+    ("qca/brhbtnv20.bin", "tb322fc_bt_nvm", 14139,
+     "db53b821cef51857b86b6748f4f8e510d1746aeba9e6e02eead5288fd2ac4287"),
 ]
 
 
