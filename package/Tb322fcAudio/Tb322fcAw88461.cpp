@@ -56,6 +56,7 @@ constexpr uint16_t kMaskFaults = (1u << 14) | (1u << 11) | (1u << 5) | (1u << 3)
 constexpr uint32_t kAcfMagic = 0x0a15f908u;
 constexpr uint32_t kAcfDdeTypeDevIndex = 2u;
 constexpr uint32_t kAcfDataTypeReg = 4u;
+constexpr uint32_t kAcfDataTypeMultiBins = 7u;
 constexpr uint16_t kAcfProfileMusic = 0u;
 
 struct PinMap {
@@ -301,33 +302,48 @@ bool loadProfileFromAcf(AmpDev &amp, const uint8_t *acf, uint32_t acfLen)
         const uint32_t dataType = le32(e + 28u);
         const uint32_t dataSize = le32(e + 32u);
         const uint32_t dataOff = le32(e + 36u);
-        if (type == kAcfDdeTypeDevIndex && devIdx == amp.devIndex &&
-            devProf == kAcfProfileMusic && dataType == kAcfDataTypeReg &&
-            dataSize >= 4u && (dataSize % 4u) == 0 &&
-            dataOff <= acfLen && dataSize <= acfLen - dataOff) {
+        if (type != kAcfDdeTypeDevIndex || devIdx != amp.devIndex ||
+            devProf != kAcfProfileMusic ||
+            dataOff > acfLen || dataSize > acfLen - dataOff) {
+            continue;
+        }
+        if (dataType == kAcfDataTypeReg && dataSize >= 4u && (dataSize % 4u) == 0) {
             regData = acf + dataOff;
             regBytes = dataSize;
             break;
         }
+        if (dataType == kAcfDataTypeMultiBins && dataSize >= 144u) {
+            // AW88480 ACF v1.0.1 MULTI_BINS wrapper: sub-bin 0 holds plaintext (reg, val) pairs.
+            const uint8_t *blob = acf + dataOff;
+            const uint32_t sub0Off = 60u + le32(blob + 64u);
+            const uint32_t sub0Len = le32(blob + 68u);
+            if (sub0Off <= dataSize && sub0Len >= 68u && sub0Len <= dataSize - sub0Off) {
+                const uint8_t *inner = blob + sub0Off;
+                const uint32_t regCnt = le32(inner + 60u);
+                const uint32_t bytes = regCnt * 4u;
+                if (regCnt > 0u && bytes <= sub0Len - 64u) {
+                    regData = inner + 64u;
+                    regBytes = bytes;
+                    break;
+                }
+            }
+        }
     }
     if (!regData) {
-        IOLog("TB322FC Audio: AW88461 %s MUSIC profile missing in ACF\n", amp.name);
+        IOLog("TB378FC Audio: AW88480 %s MUSIC profile missing in ACF\n", amp.name);
         return false;
     }
 
-    // Validate register ranges before writing.
+    // Validate register ranges before writing (AW88480 uses 0x03..0x89).
     for (uint32_t off = 0; off < regBytes; off += 4u) {
         const uint16_t reg = le16(regData + off);
         const uint16_t val = le16(regData + off + 2u);
         if (reg == 0xffu && val == 0u) {
             continue;
         }
-        const bool ok = (reg >= 3u && reg <= 0x1fu) ||
-                        (reg >= 0x30u && reg <= 0x38u) ||
-                        (reg >= 0x3au && reg <= 0x3fu) ||
-                        (reg >= 0x50u && reg <= 0x6du);
+        const bool ok = (reg >= 0x03u && reg <= 0x89u);
         if (!ok) {
-            IOLog("TB322FC Audio: AW88461 %s rejected reg %#x in ACF\n", amp.name, reg);
+            IOLog("TB378FC Audio: AW88480 %s rejected reg %#x in ACF\n", amp.name, reg);
             return false;
         }
     }
