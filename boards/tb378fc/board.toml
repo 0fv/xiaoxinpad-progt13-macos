@@ -362,7 +362,10 @@ mapped_cap_mib = 0
 render_reserve_mib = 1536
 
 [thermal]
-connectors = []
+connectors = [
+    { name = "usb-connector", label = "usb_con_therm_adc", reg = 0x747, gen = 4, settle_us = 200, decimation = 340 },
+    { name = "battery-connector", label = "batt_con_therm_adc", reg = 0x74c, gen = 4, settle_us = 200, decimation = 340 },
+]
 
 # TB378FC 512 GB LUN 0 (sda) geometry.
 [installer]
