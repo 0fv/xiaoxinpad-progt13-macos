@@ -13,8 +13,8 @@
 // Shared IRQ dispatcher: lenzhang/UniXNU-xiaomipad8pro@3365412ecd7bfe63fd7a7c83e309a25c8bec6119.
 // IRQ and recovery facts: linux-sm8750@91cf63eb6f80c6dec942f7bdc95cb6b031677387,
 // arch/arm64/boot/dts/qcom/sm8750-erhai.dts and drivers/input/touchscreen/nt36536.
-#include "../../../common/tlmm/Sm8750TlmmIrq.h"
-#include "../../../common/privilege/CallerPrivilege.h"
+#include "Sm8750TlmmIrq.h"
+#include "CallerPrivilege.h"
 #include <Sm8750BoardServices.h>
 #include <Sm8750DisplayFollow.h>
 #include <Sm8750DpuSteady.h>
