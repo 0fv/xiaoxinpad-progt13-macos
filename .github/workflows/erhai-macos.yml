@@ -51,7 +51,12 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             git patch tar xz-utils cpio dpkg zstd file busybox-static \
-            qemu-system-x86 mtools python3-cryptography liblzfse1 age curl
+            qemu-system-x86 mtools python3-cryptography liblzfse1 curl
+          curl -fSL https://github.com/FiloSottile/age/releases/download/v1.3.1/age-v1.3.1-linux-amd64.tar.gz \
+            | tar -C /tmp -xzf -
+          sudo install -m 0755 /tmp/age/age /tmp/age/age-keygen /usr/local/bin/
+          rm -rf /tmp/age
+          age --version
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
           sudo chmod 666 /dev/kvm 2>/dev/null || true
 
