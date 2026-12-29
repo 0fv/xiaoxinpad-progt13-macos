@@ -40,6 +40,17 @@ lp-sip0 = 2
 [adt.chosen.asmb.u32]
 lp-sip1 = 1
 
+# SM8750 SPMI controller MMIO bases (required by firmware_version() for UEFI PMIC/SPMI access).
+[adt.chosen.erhai-torch.u64]
+sid = 1
+base = 0xee00
+channel-mask = 0x0f
+max-milliamps = 1000
+spmi-core = 0x0c400000
+spmi-config = 0x0c42d000
+spmi-observer = 0x0c440000
+spmi-channels = 0x0c500000
+
 [adt.defaults.u32]
 sleep-disabled = 1
 vmm-present = 0

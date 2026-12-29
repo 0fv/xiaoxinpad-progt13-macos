@@ -93,7 +93,7 @@ jobs:
 
       - name: Restore Apple SDK and KDK cache
         id: sdk-cache
-        uses: actions/cache@v4
+        uses: actions/cache/restore@v4
         with:
           path: |
             /mnt/erhai-inputs/Kernel_Debug_Kit_26.5.2_build_25F84.dmg
@@ -125,8 +125,19 @@ jobs:
                     "$IN/MacOSX26.1.sdk/SDKSettings.json" \
                     "$IN/iPhoneOS26.5.sdk/SDKSettings.json"
 
+      - name: Save Apple SDK and KDK cache
+        if: steps.sdk-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            /mnt/erhai-inputs/Kernel_Debug_Kit_26.5.2_build_25F84.dmg
+            /mnt/erhai-inputs/MacOSX26.1.sdk
+            /mnt/erhai-inputs/iPhoneOS26.5.sdk
+          key: tb378fc-erhai-apple-sdk-kdk-v1
+
       - name: Restore Erhai product cache
-        uses: actions/cache@v4
+        id: prod-cache
+        uses: actions/cache/restore@v4
         with:
           path: /mnt/erhai-inputs/products
           key: tb378fc-erhai-products-${{ hashFiles('board-repo/boards/tb378fc/**', 'board-repo/drivers/board/tb378fc/**') }}
@@ -170,6 +181,13 @@ jobs:
       - name: Clean ephemeral vendor firmware
         if: always()
         run: rm -rf "$GITHUB_WORKSPACE/board-repo/firmware"
+
+      - name: Save Erhai product cache
+        if: always() && steps.prod-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: /mnt/erhai-inputs/products
+          key: tb378fc-erhai-products-${{ hashFiles('board-repo/boards/tb378fc/**', 'board-repo/drivers/board/tb378fc/**') }}-${{ github.run_id }}
 
       - name: Encrypt and publish Draft Release
         env:
