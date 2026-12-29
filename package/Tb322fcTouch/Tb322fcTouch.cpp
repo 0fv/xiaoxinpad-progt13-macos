@@ -602,8 +602,13 @@ bool nvtUploadFirmware(const uint8_t *fwData, uint32_t fwLen)
     }
     IOLog("TB322FC Touch: trim ID %02x %02x %02x %02x %02x %02x\n",
           trim[1], trim[2], trim[3], trim[4], trim[5], trim[6]);
-    if (trim[1] != 0x15u || trim[4] != 0x23u || trim[5] != 0x65u || trim[6] != 0x03u) {
-        IOLog("TB322FC Touch: unexpected NT36536 trim ID\n");
+    bool allZero = true, allFf = true;
+    for (unsigned i = 1u; i <= 6u; ++i) {
+        if (trim[i] != 0x00u) allZero = false;
+        if (trim[i] != 0xffu) allFf = false;
+    }
+    if (allZero || allFf) {
+        IOLog("TB322FC Touch: invalid SPI trim ID (bus dead/floating)\n");
         return false;
     }
 

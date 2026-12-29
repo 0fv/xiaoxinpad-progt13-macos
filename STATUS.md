@@ -7,6 +7,6 @@
 | **Stage 1A** | Repo scaffold, `tb378fc.dts`, `PcdsFixedAtBuild.dsc.inc` (`3504×2190`), EDID 1.4 (`3504×2190`), CI audit | ✅ Verified | `dtc` compiles `tb378fc.dts` & `tb378fc-firmware-memory.dts`; `python3 tools/ci_audit.py` passes |
 | **Stage 1B** | GitHub Actions `uefi.yml` Phase 1/2 UEFI + `tb378fc-uefi-phase1.img` | ✅ Verified (Hardware) | `ubuntu-24.04` build (`run 52291390780`) booted cleanly via `fastboot boot`; crisp `3504×2190` menu + volume/power keys verified on live TB378FC |
 | **Stage 1C** | Native arm64e 4 KiB XNU + 8-core Oryon SMP + prelink (`macos-kernel.yml`) | ✅ Built (CI) | `macos-26` build (`run 52306214336`) compiled & prelinked all 19 archives + `kernel.macho.lzma` |
-| **Stage 2** | UFS 4.0 DMA takeover, persistent APFS `Data`, `GopDisplay` (`3504×2190`) | 📋 Planned | Requires Stage 1C |
-| **Stage 3A** | Adreno 830 Metal (`gen80000_zap.mbn` from TB378FC stock ROM) + live macOS 27.3 Desktop | 📋 Planned | Requires Stage 2 |
-| **Stage 3B** | Peripherals: `NVT-ts-spi` touch/stylus, dual `AW99706B` backlight, `cnss-peach` Wi-Fi/BT, 4× `AW882xx` audio, `lenovo_keyboard` | 📋 Planned | Requires Stage 3A |
+| **Stage 2** | UFS 4.0 DMA takeover, persistent APFS `Data`, `GopDisplay` (`3504×2190`) | ✅ Verified (Hardware) | Plan A LUN 0 GPT (`sda18 userdata` 32 GiB, `sda19 unixnu` 416.25 GiB); `NativeUfs` `SID60` + 90 GiB persistent APFS Data tail initialized & mounted |
+| **Stage 3A** | Adreno 830 Metal (`gen80000_zap.mbn` from TB378FC stock ROM) + live macOS 27.3 Desktop | ✅ Verified (Hardware) | `macos-release.yml` (`run 52449777494`) booted live `3504×2190` macOS 27.3 Desktop with Adreno 830 Metal (`AGXAccelerator`), dual `AW99706B` backlight, physical keys |
+| **Stage 3B** | Peripherals: `NVT-ts-spi` (`60A9`) touch, 4× `AW88480` (`0x2418`) audio, `cnss-peach` Wi-Fi/BT, USB Host (`piano-usbhost=6`), display pill/DPI cleanup | 🚧 In Progress | Driver fixes committed; rebuilding `boot.img` (`build_root_image=false`) |

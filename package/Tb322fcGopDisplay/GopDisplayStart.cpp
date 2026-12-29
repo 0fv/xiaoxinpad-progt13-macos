@@ -397,9 +397,9 @@ static IOService *publish_gop_memory(IOService *resources)
     }
     provider->setName("TB322FCGopProvider");
     /* getDotPitch() reads "dot-pitch" from fAppleARMIODevice as OSData holding
-     * one uint32 dots-per-inch value. 408 dpi is the density of the 8.8"
-     * 1904x3040 TB322FC panel; tb322fc-gop-dpi overrides it. */
-    uint32_t dotPitch = 408;
+     * one uint32 dots-per-inch value. 318 dpi is the density of the 13"
+     * 3504x2190 TB378FC panel; tb322fc-gop-dpi overrides it. */
+    uint32_t dotPitch = 318;
     PE_parse_boot_argn("tb322fc-gop-dpi", &dotPitch, sizeof(dotPitch));
     if (dotPitch) {
         OSData *pitch = OSData::withBytes(&dotPitch, sizeof(dotPitch));

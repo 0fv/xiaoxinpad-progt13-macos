@@ -96,16 +96,17 @@ void wifiStartWorker(void *, wait_result_t)
         return;
     }
 
-    if (!wifi->init() || !wifi->attach(platform)) {
+    IOService *nub = platform->getProvider() ? platform->getProvider() : platform;
+    if (!wifi->init() || !wifi->attach(nub)) {
         printf("TB322FC Wifi: PianoWifi init/attach failed\n");
         wifi->release();
         thread_terminate(current_thread());
         return;
     }
     SInt32 score = 0;
-    if (!wifi->probe(platform, &score) || !wifi->start(platform)) {
+    if (!wifi->probe(nub, &score) || !wifi->start(nub)) {
         printf("TB322FC Wifi: PianoWifi probe/start declined or failed\n");
-        wifi->detach(platform);
+        wifi->detach(nub);
         wifi->release();
         thread_terminate(current_thread());
         return;

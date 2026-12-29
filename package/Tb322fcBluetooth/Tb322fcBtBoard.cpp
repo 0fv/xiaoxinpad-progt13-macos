@@ -102,16 +102,17 @@ void btStartWorker(void *, wait_result_t)
         thread_terminate(current_thread());
         return;
     }
-    if (!bt->init() || !bt->attach(platform)) {
+    IOService *nub = platform->getProvider() ? platform->getProvider() : platform;
+    if (!bt->init() || !bt->attach(nub)) {
         printf("TB322FC Bluetooth: PianoBluetooth init/attach failed\n");
         bt->release();
         thread_terminate(current_thread());
         return;
     }
     SInt32 score = 0;
-    if (!bt->probe(platform, &score) || !bt->start(platform)) {
+    if (!bt->probe(nub, &score) || !bt->start(nub)) {
         printf("TB322FC Bluetooth: PianoBluetooth probe/start declined or failed\n");
-        bt->detach(platform);
+        bt->detach(nub);
         bt->release();
         thread_terminate(current_thread());
         return;

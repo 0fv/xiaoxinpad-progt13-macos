@@ -276,7 +276,11 @@ bool setupSmmuAndDma()
         IOLog("TB322FC Audio: DMA slice %#llx map failed\n", (unsigned long long)dmaPa);
         return false;
     }
-    bzero(reinterpret_cast<void *>(gDma.va), kDmaBytes);
+    /* Avoid bzero() (ARM64 dc zva faults on Write-Combine / Device-GRE memory). */
+    volatile uint64_t *dmaWords = reinterpret_cast<volatile uint64_t *>(gDma.va);
+    for (size_t i = 0; i < kDmaBytes / sizeof(uint64_t); ++i) {
+        dmaWords[i] = 0;
+    }
     dsb();
     gDmaReady = true;
     return gSmmuReady && gDmaReady;

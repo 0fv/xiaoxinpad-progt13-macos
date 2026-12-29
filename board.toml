@@ -87,14 +87,13 @@ framebuffer_height = 2190
 framebuffer_stride = 14016
 framebuffer_format = "a8r8g8b8"
 
-# Capacity ceiling for dedicated dual/tri-boot partition (4 KiB logical blocks).
-# Default targets a dedicated 255 GiB LUN 0 partition (e.g. rootfs / unixnu);
-# override at build time via TB322FC_ROOT_PARTITION or at boot via
-# tb322fc-root-partition=<name>. Stage 1 RAM boot writes nothing to disk.
+# Capacity ceiling for dedicated dual-boot partition (4 KiB logical blocks).
+# TB378FC 512 GB LUN 0 Plan A: sda18 userdata = 32 GiB (6365608..14754215),
+# sda19 unixnu = ~416.25 GiB (14754216..123871226).
 [userdata]
 target_partition = "unixnu"
-first_lba = 5972392
-last_lba = 123399995
+first_lba = 14754216
+last_lba = 123871226
 lba_bytes = 4096
 data_gib = 90
 
@@ -169,9 +168,11 @@ product-name = "Lenovo Xiaoxin Pad Pro GT 13"
 product-soc-name = "Snapdragon 8 Elite"
 
 [adt.product.u32]
-# TB322FC has no camera notch; clear inherited Mac17,11 cutout flag.
+# TB378FC has no camera notch/pill or OLED; clear inherited Mac17,11 cutout/OLED flags.
 partially-occluded-display = 0
 oled-display = 0
+has-round-cornered-mac-display = 0
+supports-burnin-mitigation = 0
 
 [payload.adt]
 # Mac17,11 / T6050 identity for macos-27.3-26C5035r.

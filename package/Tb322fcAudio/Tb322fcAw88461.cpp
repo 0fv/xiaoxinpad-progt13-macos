@@ -39,7 +39,7 @@ constexpr uint8_t kRegSysCtrl2 = 0x05u;
 constexpr uint8_t kRegI2sCtrl1 = 0x06u;
 constexpr uint8_t kRegNgCtrl3 = 0x5eu;
 
-constexpr uint16_t kChipId = 0x2308u;
+constexpr uint16_t kChipId = 0x2418u;  /* Live-verified TB378FC AW88480 chip ID */
 constexpr uint16_t kSoftReset = 0x55aau;
 constexpr uint16_t kBitPwdn = 1u << 0;
 constexpr uint16_t kBitAmpPd = 1u << 1;
@@ -212,8 +212,12 @@ void restoreBus()
 void setResetLine(AmpDev &amp, bool assertReset)
 {
     // Reset pin is active-low: assertReset=true -> output low (0), false -> output high (2).
+    // Set eGPIO apps-enable (bit 12) when eGPIO-present (bit 11) is set (e.g. GPIO 106/108).
     wr32(amp.resetPin.va + 4u, assertReset ? 0u : 2u);
     uint32_t ctl = (amp.resetPin.origCtl & ~(0x3ffu)) | (0u << 6) | (1u << 9);  // func=0, 2mA, no-pull, OE=1
+    if (amp.resetPin.origCtl & (1u << 11)) {
+        ctl |= (1u << 12);
+    }
     wr32(amp.resetPin.va, ctl);
     dsb();
 }
