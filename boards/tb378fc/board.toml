@@ -361,6 +361,9 @@ firmware_path = "Sm8750Video/vpu35_4v.mbn"
 mapped_cap_mib = 0
 render_reserve_mib = 1536
 
+[thermal]
+connectors = []
+
 # TB378FC 512 GB LUN 0 (sda) geometry.
 [installer]
 disk = "/dev/disk/internal"
