@@ -157,6 +157,7 @@ jobs:
             python3 tools/build boot --board-dir "$BOARD" --inputs /mnt/erhai-inputs --output /mnt/erhai-build
             python3 tools/build stage0 --board-dir "$BOARD" --inputs /mnt/erhai-inputs --output /mnt/erhai-build --reboot-to-bootloader
             python3 tools/boot-hook.py --no-android --ram \
+              --board "$BOARD/board.toml" \
               --stage0 /mnt/erhai-build/stage0.bin \
               --uefi /mnt/erhai-build/boot.img \
               -o /mnt/erhai-out/tb378fc-erhai-ram.img
@@ -168,6 +169,7 @@ jobs:
               --android-gib "${{ inputs.android_gib || '32' }}"
             python3 tools/build stage0 --board-dir "$BOARD" --inputs /mnt/erhai-inputs --output /mnt/erhai-build --reboot-to-bootloader
             python3 tools/boot-hook.py --no-android \
+              --board "$BOARD/board.toml" \
               --stage0 /mnt/erhai-build/stage0.bin \
               --uefi /mnt/erhai-build/boot-esp-persistent.img \
               --bundle /mnt/erhai-build/BOOT.BIN \
