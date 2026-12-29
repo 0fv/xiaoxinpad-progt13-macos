@@ -7,7 +7,11 @@ variant = "TB378FC_PRC"
 codename = "zhiyu"
 uefi_build_tag = "zhiyu_w_prc_wifi_mp260210"
 soc = "SM8750P"
-observed_android_build = "TB378_ZUXOS_2.0.10.360"
+hwboardid = "TB378FC_SM8750P_12+512"
+ram_gib = 12
+storage_gb = 512
+observed_android_build = "TB378FC_CN_OPEN_USER_Q00013.1_A16_ZUXOS_2.0.10.169_ST_260531"
+observed_slot = "_a"
 bootloader_unlocked = true
 
 [cpu]

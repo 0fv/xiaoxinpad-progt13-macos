@@ -10,12 +10,12 @@
 	model = "Lenovo Xiaoxin Pad Pro GT 13";
 	compatible = "lenovo,zhiyu", "qcom,sm8750";
 
-	// High DDR window; DarwinBoot publishes firmware reservations and outside
-	// RAM via /chosen. Verify exact upper bound against live /sys/firmware/fdt
-	// for 8/12/16 GB RAM SKUs.
+	// 9 GiB contiguous hole-free high DDR window (0x8c0000000..0xb00000000)
+	// on 12 GB TB378FC units (hwboardid TB378FC_SM8750P_12+512). DarwinBoot
+	// owns an 8 GiB (0x200000000) window inside this span.
 	memory@8c0000000 {
 		device_type = "memory";
-		reg = <0x8 0xc0000000 0x3 0x40000000>;
+		reg = <0x8 0xc0000000 0x2 0x40000000>;
 	};
 
 	chosen {
