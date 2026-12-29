@@ -1,0 +1,13 @@
+# SPDX-License-Identifier: BSD-2-Clause-Patent
+[firmware]
+release = "TB378_ZUXOS_2.0.10.360"
+archive_sha256 = "0000000000000000000000000000000000000000000000000000000000000000"
+license = "LicenseRef-Lenovo-TB378FC-Stock"
+license_note = "Original TB378FC Awinic AW88480 ACF calibration file."
+
+[[file]]
+name = "aw88261_acf.bin"
+image = "vendor.img"
+member = "/firmware/aw882xx_acf.bin"
+size = 5204
+sha256 = "d8904ab38a7913626ff7e5ee4ece3230176d0a9e95bb1bd320d5a2c539f7f36d"

@@ -1,0 +1,187 @@
+name: TB378FC macOS 27.3.1 (Erhai Base) Cloud Build
+
+on:
+  workflow_dispatch:
+    inputs:
+      target:
+        description: "Build target (boot = fast kernel+drivers+UEFI ram.img, desktop = full macOS 27.3.1 disk+BOOT.BIN)"
+        required: false
+        default: "boot"
+        type: choice
+        options:
+          - boot
+          - desktop
+      layout:
+        description: "Partition layout for desktop target"
+        required: false
+        default: "android-macos"
+        type: choice
+        options:
+          - android-macos
+          - macos
+      android_gib:
+        description: "Android userdata size in GiB"
+        required: false
+        default: "32"
+        type: string
+
+concurrency:
+  group: tb378fc-erhai-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: Build TB378FC (${{ inputs.target || 'boot' }}) on Ubuntu 24.04
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+
+    steps:
+      - name: Free runner disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android /opt/hostedtoolcache/CodeQL /usr/share/swift || true
+          sudo mkdir -p /mnt/erhai-inputs /mnt/erhai-build /mnt/erhai-out
+          sudo chown -R "$USER:$USER" /mnt/erhai-inputs /mnt/erhai-build /mnt/erhai-out
+          df -h / /mnt
+
+      - name: Install host dependencies and enable userns
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            git patch tar xz-utils cpio dpkg zstd file busybox-static \
+            qemu-system-x86 mtools python3-cryptography liblzfse1 age curl
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+          sudo chmod 666 /dev/kvm 2>/dev/null || true
+
+      - name: Checkout TB378FC board overlay repository
+        uses: actions/checkout@v4
+        with:
+          path: board-repo
+
+      - name: Checkout pinned onepluspad-2pro-macos base
+        run: |
+          git init erhai
+          git -C erhai remote add origin https://github.com/yzddmr6/onepluspad-2pro-macos.git
+          git -C erhai fetch --depth 1 origin c19de4b5e850b762a1ce3d471b4d2b8133ddfad8
+          git -C erhai checkout --detach FETCH_HEAD
+
+      - name: Stage ephemeral TB378FC vendor firmware
+        env:
+          GH_TOKEN: ${{ github.token }}
+          UNIXNU_GPU_FW_AGE_KEY: ${{ secrets.UNIXNU_GPU_FW_AGE_KEY }}
+        run: |
+          set -euo pipefail
+          test -n "${UNIXNU_GPU_FW_AGE_KEY:-}" || { echo "::error::UNIXNU_GPU_FW_AGE_KEY secret is missing"; exit 1; }
+          FW_DIR="$GITHUB_WORKSPACE/board-repo/firmware/vendor/tb378fc"
+          mkdir -p "$FW_DIR"
+          TMP_KEY=$(mktemp)
+          TMP_AGE=$(mktemp)
+          trap 'rm -f "$TMP_KEY" "$TMP_AGE"' EXIT
+          printf '%s\n' "$UNIXNU_GPU_FW_AGE_KEY" > "$TMP_KEY"
+          chmod 600 "$TMP_KEY"
+          gh release download tb322fc-gpu-fw-private --repo "$GITHUB_REPOSITORY" \
+            --pattern 'tb378fc-erhai-fw.tar.zst.age' --output "$TMP_AGE" --clobber
+          age -d -i "$TMP_KEY" "$TMP_AGE" | zstd -d | tar -C "$FW_DIR" -xf -
+          ls -la "$FW_DIR"
+
+      - name: Restore Apple SDK and KDK cache
+        id: sdk-cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            /mnt/erhai-inputs/Kernel_Debug_Kit_26.5.2_build_25F84.dmg
+            /mnt/erhai-inputs/MacOSX26.1.sdk
+            /mnt/erhai-inputs/iPhoneOS26.5.sdk
+          key: tb378fc-erhai-apple-sdk-kdk-v1
+
+      - name: Fetch public Apple KDK 25F84, MacOSX26.1.sdk, and iPhoneOS26.5.sdk
+        run: |
+          set -euo pipefail
+          IN=/mnt/erhai-inputs
+          if [ ! -f "$IN/Kernel_Debug_Kit_26.5.2_build_25F84.dmg" ]; then
+            echo "Downloading Kernel_Debug_Kit_26.5.2_build_25F84.dmg from dortania/KdkSupportPkg..."
+            curl -fSL -o "$IN/Kernel_Debug_Kit_26.5.2_build_25F84.dmg" \
+              https://github.com/dortania/KdkSupportPkg/releases/download/25F84/Kernel_Debug_Kit_26.5.2_build_25F84.dmg
+          fi
+          if [ ! -f "$IN/MacOSX26.1.sdk/SDKSettings.json" ]; then
+            echo "Downloading MacOSX26.1.sdk.tar.xz from joseluisq/macosx-sdks..."
+            curl -fSL https://github.com/joseluisq/macosx-sdks/releases/download/26.1/MacOSX26.1.sdk.tar.xz | tar -C "$IN" -xJf -
+          fi
+          if [ ! -f "$IN/iPhoneOS26.5.sdk/SDKSettings.json" ]; then
+            echo "Fetching iPhoneOS26.5.sdk from xybp888/iOS-SDKs..."
+            git clone --depth 1 --filter=blob:none --sparse https://github.com/xybp888/iOS-SDKs.git /tmp/ios-sdks
+            git -C /tmp/ios-sdks sparse-checkout set iPhoneOS26.5.sdk
+            mv /tmp/ios-sdks/iPhoneOS26.5.sdk "$IN/iPhoneOS26.5.sdk"
+            rm -rf /tmp/ios-sdks
+          fi
+          sha256sum "$IN/Kernel_Debug_Kit_26.5.2_build_25F84.dmg" \
+                    "$IN/MacOSX26.1.sdk/SDKSettings.json" \
+                    "$IN/iPhoneOS26.5.sdk/SDKSettings.json"
+
+      - name: Restore Erhai product cache
+        uses: actions/cache@v4
+        with:
+          path: /mnt/erhai-inputs/products
+          key: tb378fc-erhai-products-${{ hashFiles('board-repo/boards/tb378fc/**', 'board-repo/drivers/board/tb378fc/**') }}
+          restore-keys: |
+            tb378fc-erhai-products-
+
+      - name: Build TB378FC (${{ inputs.target || 'boot' }})
+        env:
+          ERHAI_PULL_IMAGE: "1"
+          UNIXNU_UNIQUE_CHIP_ID: ${{ secrets.UNIXNU_UNIQUE_CHIP_ID }}
+        run: |
+          set -euo pipefail
+          cd "$GITHUB_WORKSPACE/erhai"
+          BOARD="$GITHUB_WORKSPACE/board-repo/boards/tb378fc"
+          TARGET="${{ inputs.target || 'boot' }}"
+          if [ "$TARGET" = "boot" ]; then
+            python3 tools/build boot --board-dir "$BOARD" --inputs /mnt/erhai-inputs --output /mnt/erhai-build
+            python3 tools/build stage0 --board-dir "$BOARD" --inputs /mnt/erhai-inputs --output /mnt/erhai-build --reboot-to-bootloader
+            python3 tools/boot-hook.py --no-android --ram \
+              --stage0 /mnt/erhai-build/stage0.bin \
+              --uefi /mnt/erhai-build/boot.img \
+              -o /mnt/erhai-out/tb378fc-erhai-ram.img
+            cp /mnt/erhai-build/boot.img /mnt/erhai-out/tb378fc-erhai-boot.img
+          else
+            python3 tools/build desktop --board-dir "$BOARD" --inputs /mnt/erhai-inputs --output /mnt/erhai-build \
+              --esp --persistent-data --reset-after 0 \
+              --layout "${{ inputs.layout || 'android-macos' }}" \
+              --android-gib "${{ inputs.android_gib || '32' }}"
+            python3 tools/build stage0 --board-dir "$BOARD" --inputs /mnt/erhai-inputs --output /mnt/erhai-build --reboot-to-bootloader
+            python3 tools/boot-hook.py --no-android \
+              --stage0 /mnt/erhai-build/stage0.bin \
+              --uefi /mnt/erhai-build/boot-esp-persistent.img \
+              --bundle /mnt/erhai-build/BOOT.BIN \
+              --boot-manager /mnt/erhai-build/UniXNU.efi \
+              -o /mnt/erhai-out/tb378fc-erhai-desktop-ram.img
+            cp /mnt/erhai-build/BOOT.BIN /mnt/erhai-out/BOOT.BIN
+            cp /mnt/erhai-build/boot-esp-persistent.img /mnt/erhai-out/boot-esp-persistent.img
+          fi
+          ls -lh /mnt/erhai-out
+
+      - name: Clean ephemeral vendor firmware
+        if: always()
+        run: rm -rf "$GITHUB_WORKSPACE/board-repo/firmware"
+
+      - name: Encrypt and publish Draft Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          AGE_RECIPIENT: ${{ vars.UNIXNU_AGE_RECIPIENT }}
+        run: |
+          set -euo pipefail
+          test -n "${AGE_RECIPIENT:-}" || { echo "::error::UNIXNU_AGE_RECIPIENT repo variable is missing"; exit 1; }
+          cd /mnt/erhai-out
+          sha256sum * > SHA256SUMS
+          for f in *; do
+            [ "$f" = "SHA256SUMS" ] && continue
+            age -r "$AGE_RECIPIENT" -o "${f}.age" "$f"
+            rm -f "$f"
+          done
+          TAG="tb378fc-erhai-${{ github.run_id }}-${{ github.run_attempt }}"
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --draft \
+            --title "TB378FC macOS 27.3.1 (Erhai Base, run ${{ github.run_id }})" \
+            --notes "Encrypted TB378FC build on onepluspad-2pro-macos base (target=${{ inputs.target || 'boot' }})." \
+            *.age SHA256SUMS

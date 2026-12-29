@@ -1,0 +1,417 @@
+# SPDX-License-Identifier: BSD-2-Clause-Patent
+# Lenovo Xiaoxin Pad Pro GT 13 (TB378FC / zhiyu, SM8750P) board configuration
+# for the onepluspad-2pro-macos (macOS 27.3.1 / 26C91) multi-board architecture.
+
+[project]
+name = "xiaoxinpad-progt13-macos"
+product_zh = "小新平板 Pro GT 13"
+
+[payload.adt]
+chip_id = "6050"
+unique_chip_id = "required"
+packed_data_ramdisk = true
+
+[adt.root.string]
+model = "Mac17,11"
+target-type = "K114c"
+target-sub-type = "K114cAP"
+compatible = "K114cAP"
+
+[adt.chosen.string]
+osenvironment = "main"
+crypto-hash-method = "sha2-384"
+owner-preboot-uuid = "0BAB6062-B9B4-4F63-BA6D-B774C1509568"
+boot-uuid = "8748FE31-7E7F-4BFA-A7E2-7A4F5E14D0F6"
+
+[adt.chosen.u32]
+board-id = 4
+security-domain = 1
+kernel-ctrr-to-be-enabled = 0
+display-scale = 2
+
+[adt.chosen.bytes]
+boot-manifest-hash = "000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+syscfg-v2-data = "ffffffffffffffffffffffffffffffffffffffffffffffff"
+mac-address-wifi0 = "025049414e01"
+
+[adt.chosen.asmb.u64]
+lp-sip0 = 2
+
+[adt.chosen.asmb.u32]
+lp-sip1 = 1
+
+[adt.defaults.u32]
+sleep-disabled = 1
+vmm-present = 0
+no-effaceable-storage = 1
+
+[adt.product.u32]
+udid-version = 2
+# TB378FC has no camera notch/pill or OLED panel; clear inherited Mac17,11 cutout/OLED flags.
+partially-occluded-display = 0
+oled-display = 0
+has-round-cornered-mac-display = 0
+supports-burnin-mitigation = 0
+
+[adt.product.string]
+product-name = "Lenovo Xiaoxin Pad Pro GT 13"
+product-soc-name = "Snapdragon 8 Elite"
+fdr-product-type = "Mac17,11"
+sub-product-type = "Mac17,11"
+
+[usb.repeater]
+tuning = [[0x51, 0x0b], [0x53, 0x07], [0x54, 0x04], [0x57, 0x03]]
+
+[usb.host]
+# Stock dtbo_60.dts: wcd_usbss (qcom,wcd939x-i2c) @ 0x0e on qupv3_se3_i2c (SDA gpio44, SCL gpio45).
+sbu_i2c_address = 0x0e
+sbu_i2c_pins = [44, 45]
+orientation_gpio = 61
+trace_sdam_offset = 0x72
+pon_log_ppids = [0x074, 0x075]
+
+[display.panel]
+model = "CSOT NT36526"
+# Stock dtbo_60.dts: qcom,mdss-dsi-panel-hdr-color-primaries (P3 / D65).
+chromaticity = { red = [0.680, 0.320], green = [0.265, 0.690], blue = [0.150, 0.060], white = [0.3127, 0.3290] }
+# Stock dtbo_60.dts: qcom,mdss-pan-physical-width-dimension = 0x118 (280 mm), height = 0xaf (175 mm).
+size_mm = [280, 175]
+# Stock dtbo_60.dts: qcom,mdss_dsi_zhiyu_nt36526_csot_dsc_vid: 1752 px/link * 2 links x 2190, video mode.
+active = [3504, 2190]
+links = 2
+mode = "video"
+# Stock dtbo_60.dts: DSC 1.2, 10 bpc, 8 bpp, slice 876x30, 2 slices/link, block prediction enabled.
+dsc = { version = [1, 2], bpc = 10, bpp = 8, slice = [876, 30], slices_per_link = 2, block_prediction = true }
+# Stock dtbo_60.dts qcom,mdss-dsi-on-command (decoded before 0x11 sleep-out and 0x29 display-on).
+on_commands = [
+  [0xff, 0x20], [0xfb, 0x01], [0x78, 0xd3], [0xff, 0x26], [0xfb, 0x01], [0x93, 0xf4],
+  [0x94, 0xee], [0x9a, 0x26, 0x4c, 0x26, 0x26], [0x9b, 0x0f, 0x0f, 0x0f, 0x0f], [0x9c, 0xad, 0x2c, 0xad, 0xad], [0x9d, 0x10, 0x0f, 0x10, 0x10], [0x9e, 0x19, 0x98, 0x19, 0x19],
+  [0xff, 0x23], [0xfb, 0x01], [0x89, 0xa4], [0xff, 0xe0], [0xfb, 0x01], [0xbb, 0x00],
+  [0xff, 0xf0], [0xfb, 0x01], [0xe6, 0x02], [0xff, 0x27], [0xfb, 0x01], [0xd0, 0x33],
+  [0xd1, 0x05], [0xde, 0x41], [0xdf, 0x00], [0xff, 0x25], [0xfb, 0x01], [0x19, 0x1f],
+  [0x1c, 0x10], [0xff, 0x10], [0xfb, 0x01], [0x3b, 0x03, 0xe0, 0x1a, 0x04, 0x04, 0x00, 0x80, 0x36, 0xa1], [0x60, 0x00], [0x90, 0x03, 0x00],
+  [0x91, 0xab, 0xa8, 0x00, 0x1e, 0xd2, 0x00, 0x00, 0x00, 0x03, 0x68, 0x00, 0x0c, 0x03, 0x97, 0x02, 0x17], [0x92, 0x10, 0xf0], [0xb2, 0x91, 0x80], [0xb3, 0x40],
+]
+
+# Stock dtbo_60.dts qcom,dfps-timings (link clockrate 0x52010ac0 = 1375799999 Hz).
+[[display.panel.modes]]
+hz = 120
+horizontal_per_link = [77, 16, 64]
+vertical = [26, 4, 220]
+
+[[display.panel.modes]]
+hz = 144
+horizontal_per_link = [60, 16, 16]
+vertical = [26, 4, 50]
+
+[[display.panel.modes]]
+hz = 90
+horizontal_per_link = [84, 16, 288]
+vertical = [26, 4, 157]
+
+# Stock dtbo_60.dts: bias_enp = gpio72, bias_enn = gpio73, panel reset = gpio98 (0x62).
+[display.panel.power]
+vddio = "ldob12"
+vsp_gpio = 72
+vsn_gpio = 73
+reset_gpio = 98
+on_ms = [2, 8, 10]
+reset_ms = [11, 3, 10]
+off_ms = [2, 8, 15]
+sleep_out_ms = 120
+display_on_ms = 20
+display_off_ms = 10
+sleep_in_ms = 120
+
+[display.hidpi]
+vendor_id = 0x610
+product_id = 0x8750
+logical_sizes = [[1972, 1232], [1752, 1095], [1532, 958], [1314, 822], [1096, 684]]
+
+# USB-C DisplayPort Alt Mode (stock dtbo_60.dts sde_dp@af54000, wcd_usbss AUX switch, DSC/FEC/MST).
+[display.external]
+mixers = [4, 5]
+
+[display.backlight]
+# Stock dtbo_60.dts: dual AW99706B @ 0x76 on qupv3_se10_i2c (gpio8/9) and qupv3_se8_i2c (gpio0/1), HWEN gpio88.
+tlmm = 0x0f100000
+i2c_pins = [[8, 9], [0, 1]]
+address = 0x76
+hwen_gpio = 88
+led_sources = [0, 1, 2, 3]
+default_level = 906
+
+[tlmm]
+reserved_ranges = [[36, 4], [74, 1]]
+
+# Stock dtbo_60.dts fragment@70 wlan_peach (WCN7861 Peach): note vdd-wlan-dig uses S4J (smpj4).
+[wifi]
+wlan_en = 16
+sw_ctrl = 18
+perst = 102
+clkreq = 103
+wake = 104
+bt_en = [5, 3]
+
+[[wifi.rails]]
+supply = "vddio"
+regulator = "vreg_l3f_1p8"
+resource = "ldof3"
+initial_mode = "hpm"
+min_mv = 1800
+max_mv = 1800
+
+[[wifi.rails]]
+supply = "vddio1p2"
+regulator = "vreg_l2f_1p2"
+resource = "ldof2"
+initial_mode = "hpm"
+min_mv = 1200
+max_mv = 1200
+
+[[wifi.rails]]
+supply = "vddaon"
+regulator = "vreg_s4d_0p85"
+resource = "smpd4"
+initial_mode = "hpm"
+min_mv = 876
+max_mv = 1036
+
+[[wifi.rails]]
+supply = "vdddig"
+regulator = "vreg_s4j_0p85"
+resource = "smpj4"
+initial_mode = "hpm"
+min_mv = 876
+max_mv = 1000
+
+[[wifi.rails]]
+supply = "vddrfa1p2"
+regulator = "vreg_s7i_1p2"
+resource = "smpi7"
+initial_mode = "hpm"
+min_mv = 1312
+max_mv = 1340
+
+[[wifi.rails]]
+supply = "vddrfa1p8"
+regulator = "vreg_s3g_1p8"
+resource = "smpg3"
+initial_mode = "lpm"
+min_mv = 1864
+max_mv = 2000
+
+[[wifi.rails]]
+supply = "vdda-phy"
+regulator = "vreg_l1f_0p88"
+resource = "ldof1"
+initial_mode = "hpm"
+min_mv = 880
+max_mv = 920
+
+[[wifi.rails]]
+supply = "vdda-pll"
+regulator = "vreg_l3g_1p2"
+resource = "ldog3"
+initial_mode = "hpm"
+min_mv = 1200
+max_mv = 1256
+
+# Stock TB378_ZUXOS_2.0.10.360 NON-HLOS.bin /image/peach/ firmware digests.
+[[wifi.firmware]]
+name = "amss20.bin"
+size = 6967360
+sha256 = "fec2c8d5354d4b3686ac5a6f06f96e29ec2f645bbc374d7bf3dce55e3ef8e476"
+sbl_sha256 = "b2e283d463ff79d42f9df8cac1a1307ae417678e689239dec61abb379bf34a8c"
+
+[[wifi.firmware]]
+name = "phy_ucode20.elf"
+size = 290816
+sha256 = "9ce44f8aca32e357d89cff23e8124e78fc34389574e8e788b2d36d9ffea6bdf7"
+
+[[wifi.firmware]]
+name = "aux_ucode20.elf"
+size = 61440
+sha256 = "657eb8f5eaa37571c5926860e88555a4a28d2fbf9b88bb674bf1c65d2f8876d2"
+
+[[wifi.firmware]]
+name = "bdwlan.elf"
+size = 125420
+sha256 = "6f4eb8ac8f9ab51e5c0e51db86abeda521f7426c8b34ab9c03ad7f8fa07b9d0b"
+
+[[wifi.firmware]]
+name = "regdb.bin"
+size = 24278
+sha256 = "2975441aecd84713f79a66d821b214493d6fb17adf2a1772dabbdca07b02d1bb"
+
+[[wifi.firmware]]
+name = "qdss_trace_config_v2.cfg"
+size = 6237
+sha256 = "94251904525f36f69092db8abde1f5198bd32c8c5fa482448e7076e0e3bc0eab"
+
+# Stock vboot_dtb_00.dts reserved-memory carveouts for TB378FC.
+[adsp]
+image_base = 0x99e00000
+image_size = 0x02a00000
+dtb_base = 0x99d80000
+dtb_size = 0x80000
+smem = 0x81d00000
+smem_size = 0x200000
+mutex = 0x01f43000
+ipcc = 0x00406000
+aoss = 0x0c300000
+rsc_drv = 0x16520000
+rsc_tcs_offset = 0xd00
+cmd_db = 0x81c60000
+cmd_db_size = 0x20000
+soccp_base = 0x9ec00000
+soccp_size = 0x180000
+
+[power]
+battery_layout = "oplus"
+fixed_pd_mv = 9000
+fixed_pd_max_input_ua = 3000000
+pump_source_5v_input_ua = 2000000
+otg_boost_ma = 1250
+glink_channel = "PMIC_RTR_ADSP_APPS"
+ucsi_connector = 1
+
+[power.cell]
+series = 1
+capacity_mah = 10200
+temp_bounds = [-100, 0, 50, 120, 160, 350, 450, 530]
+fv_mv = [4450, 4450, 4450, 4450, 4450, 4450, 4420, 4130, 4130]
+full_mv = [4400, 4400, 4400, 4400, 4400, 4400, 4370, 4080, 4080]
+recharge_mv = [0, 4190, 4290, 4350, 4350, 4350, 4320, 4030, 0]
+full_ma = 500
+full_count = 5
+unqualified_fv_mv = 3980
+unqualified_full_mv = 3930
+unqualified_recharge_mv = 3680
+unqualified_ma = 500
+overvoltage_mv = 4550
+aged_cycles = [400, 800]
+aged_drop_mv = [20, 40]
+ffc_temp_bounds = [120, 210, 350, 440]
+ffc_skip_mv = 4440
+ffc_fv_mv = 4500
+ffc_ma = [1200, 800]
+ffc_full_mv = [[4460, 4460, 4460], [4460, 4460, 4460]]
+ffc_full_ma = [1000, 700]
+
+[power.wired]
+gear_mv = 4200
+gear_drop_mv = [100, 100, 100, 100, 100, 50, 50, 50, 50]
+fcc_ma = [
+    [
+        [0, 500, 1500, 2000, 2500, 3000, 2500, 1500, 0],
+        [0, 500, 500, 500, 500, 500, 500, 500, 0],
+        [0, 500, 1000, 1500, 1500, 1500, 1500, 1000, 0],
+        [0, 500, 1500, 2500, 3000, 3000, 2500, 1500, 0],
+    ],
+    [
+        [0, 500, 1000, 1500, 2000, 2000, 1500, 1000, 0],
+        [0, 500, 500, 500, 500, 500, 500, 500, 0],
+        [0, 500, 1000, 1000, 1000, 1000, 1000, 1000, 0],
+        [0, 500, 1000, 1500, 2000, 2000, 1500, 1000, 0],
+    ],
+]
+
+[desktop]
+keyboard_types = { "20565-6900-0" = 40 }
+
+# Stock dtbo_60.dts: PON KPDPWR (power), RESIN (0x72 = Vol-), PM8550 GPIO6 (0x73 = Vol+).
+[input]
+pon_ppid = 0x013
+pon_power_bit = 0x80
+pon_vol_up_bit = 0x00
+pon_vol_down_bit = 0x40
+gpio_ppid = 0x18d
+gpio_vol_down_bit = 0x00
+gpio_vol_up_bit = 0x01
+
+# Stock dtbo_60.dts: novatek@0 (NVT-ts-spi 60A9) on SE4 (gpio48..51), IRQ gpio162 (0xa2), 9.6 MHz.
+[touch]
+tlmm = 0x0f100000
+spi_pins = [48, 49, 50, 51]
+irq = 162
+spi_max_hz = 9600000
+
+[rtc]
+sdam_offset = 0xbc
+
+[reset]
+cause_record = true
+panic_record_offset = 0x20100
+
+[sleep]
+hall_gpio = 97
+hall_active_low = true
+lid_enabled = false
+sdam_poll_offset = 0x68
+
+# Stock vboot_dtb_00.dts: video_region@95f00000 (8 MiB).
+[video]
+carveout_base = 0x95f00000
+carveout_size = 0x800000
+firmware_name = "qcom/sm8750/zhiyu/vpu35_4v.mbn"
+firmware_path = "Sm8750Video/vpu35_4v.mbn"
+
+[gpu]
+mapped_cap_mib = 0
+render_reserve_mib = 1536
+
+# TB378FC 512 GB LUN 0 (sda) geometry.
+[installer]
+disk = "/dev/disk/internal"
+sector_bytes = 4096
+disk_sectors = 123871232
+last_usable_lba = 123871226
+alignment_bytes = 8388608
+android_gib = 32
+linux_root_gib = 60
+macos_nvram_mib = 8
+macos_gib = 64
+usb_vendor = "0x1d6b"
+usb_product = "0x0104"
+
+[[variants]]
+name = "tb378fc"
+product = "Lenovo Xiaoxin Pad Pro GT 13"
+project_ids = ["zhiyu"]
+super_last_lba = 6365607
+
+[boot]
+# Omit device_tree so boot images use Android v4 header and TB378FC ABL supplies its own flash DTBO.
+unused_reservations = ["qdss", "dsm-partition-1", "dsm-partition-2", "mpss"]
+socs = [[0x27f, 0x10000], [0x27f, 0x20000], [0x100027f, 0x10000], [0x100027f, 0x20000],
+        [0x26a, 0x10000], [0x26a, 0x20000], [0x100026a, 0x10000], [0x100026a, 0x20000]]
+
+[boot.stage0]
+mailbox_base = 0x9cb00000
+sdam_ppid = 0x071
+sdam_offset = 0x50
+sdam_stage_offset = 0x70
+sdam_of_suffix = "pmic@0/nvram@7100"
+sdam_header_offset = 0x44
+sdam_header_value = 0x04
+kernel_load = 0xa8000000
+initrd_top = 0xb7fff000
+dtb_window = 0x201000
+boot_bytes = 0x6000000
+charger_bootargs = ["androidboot.mode=charger"]
+recovery_bootargs = ["androidboot.mode=recovery"]
+
+[boot.firmware]
+base = 0xA7000000
+size = 0x2A8000
+ramoops_base = 0x9FFF00000
+console_offset = 0xA0000
+console_size = 0x40000
+secpart_sha256 = "6970a330bd67203e7d6c05046ad5bf2f2f5e15cb239bfbbe0f33a556339d1c5e"
+
+[boot.menu]
+reboot_reason_ppid = 0x071
+reboot_reason_offset = 0x48
+reboot_reason_shift = 1
+reboot_mode_bootloader = 0x02
