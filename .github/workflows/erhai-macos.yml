@@ -194,10 +194,10 @@ jobs:
       - name: Encrypt and publish Draft Release
         env:
           GH_TOKEN: ${{ github.token }}
-          AGE_RECIPIENT: ${{ vars.UNIXNU_AGE_RECIPIENT }}
+          AGE_RECIPIENT: ${{ vars.UNIXNU_ARTIFACT_RECIPIENT }}
         run: |
           set -euo pipefail
-          test -n "${AGE_RECIPIENT:-}" || { echo "::error::UNIXNU_AGE_RECIPIENT repo variable is missing"; exit 1; }
+          test -n "${AGE_RECIPIENT:-}" || { echo "::error::UNIXNU_ARTIFACT_RECIPIENT repo variable is missing"; exit 1; }
           cd /mnt/erhai-out
           sha256sum * > SHA256SUMS
           for f in *; do
