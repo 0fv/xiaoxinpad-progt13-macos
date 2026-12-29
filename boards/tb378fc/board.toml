@@ -317,6 +317,11 @@ fcc_ma = [
     ],
 ]
 
+[power.gauge]
+# Required by ErhaiPower.cpp compile-time header; inactive at runtime unless live DT publishes a gauge address.
+tlmm = 0x0f100000
+pins = [66, 67]
+
 [desktop]
 keyboard_types = { "20565-6900-0" = 40 }
 
