@@ -150,6 +150,8 @@ jobs:
           UNIXNU_UNIQUE_CHIP_ID: ${{ secrets.UNIXNU_UNIQUE_CHIP_ID }}
         run: |
           set -euo pipefail
+          docker pull ghcr.io/yzddmr6/erhai-macos-build:72bd104aabefd5bd
+          docker tag ghcr.io/yzddmr6/erhai-macos-build:72bd104aabefd5bd erhai-macos-build:72bd104aabefd5bd
           cd "$GITHUB_WORKSPACE/erhai"
           BOARD="$GITHUB_WORKSPACE/board-repo/boards/tb378fc"
           TARGET="${{ inputs.target || 'boot' }}"
