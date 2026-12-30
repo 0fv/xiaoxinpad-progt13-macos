@@ -20,9 +20,6 @@ constexpr uint32_t kTlmmEgpioEnable = 1u << 12;
 constexpr uint16_t kAw88480ChipId   = 0x2418u;
 constexpr uint8_t  kAwRegId         = 0x00u;
 constexpr uint8_t  kAwRegSysctrl    = 0x04u;
-constexpr uint8_t  kAwRegSysctrl2   = 0x05u;
-constexpr uint8_t  kAwRegI2sctrl    = 0x06u;
-constexpr uint8_t  kAwRegI2scfg1    = 0x07u;
 constexpr uint8_t  kAwRegHagcVol    = 0x0cu;
 
 struct AmpDesc {
