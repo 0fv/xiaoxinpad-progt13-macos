@@ -107,6 +107,7 @@ jobs:
           ls -la "$FW_DIR"
 
       - name: Restore Apple SDK and KDK cache
+        if: inputs.target != 'uefi-esp'
         id: sdk-cache
         uses: actions/cache/restore@v4
         with:
@@ -117,6 +118,7 @@ jobs:
           key: tb378fc-erhai-apple-sdk-kdk-v1
 
       - name: Fetch public Apple KDK 25F84, MacOSX26.1.sdk, and iPhoneOS26.5.sdk
+        if: inputs.target != 'uefi-esp'
         run: |
           set -euo pipefail
           IN=/mnt/erhai-inputs
@@ -141,7 +143,7 @@ jobs:
                     "$IN/iPhoneOS26.5.sdk/SDKSettings.json"
 
       - name: Save Apple SDK and KDK cache
-        if: steps.sdk-cache.outputs.cache-hit != 'true'
+        if: inputs.target != 'uefi-esp' && steps.sdk-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
         with:
           path: |
@@ -151,6 +153,7 @@ jobs:
           key: tb378fc-erhai-apple-sdk-kdk-v1
 
       - name: Restore Erhai product cache
+        if: inputs.target != 'uefi-esp'
         id: prod-cache
         uses: actions/cache/restore@v4
         with:
@@ -180,9 +183,16 @@ jobs:
               -o /mnt/erhai-out/tb378fc-erhai-ram.img
             cp /mnt/erhai-build/boot.img /mnt/erhai-out/tb378fc-erhai-boot.img
           elif [ "$TARGET" = "uefi-esp" ]; then
-            python3 tools/build boot --board-dir "$BOARD" --inputs /mnt/erhai-inputs --output /mnt/erhai-build \
-              --esp --persistent-data --reset-after 0
+            python3 tools/build firmware --board-dir "$BOARD" --inputs /mnt/erhai-inputs --output /mnt/erhai-build --esp
             python3 tools/build stage0 --board-dir "$BOARD" --inputs /mnt/erhai-inputs --output /mnt/erhai-build --reboot-to-bootloader
+            docker run --rm --platform linux/amd64 --network none --user "$(id -u):$(id -g)" \
+              -v /mnt/erhai-build:/mnt/erhai-build \
+              -v "$GITHUB_WORKSPACE/erhai:/project:ro" \
+              -v "$GITHUB_WORKSPACE/board-repo:/board:ro" \
+              -e "BOARD_DIR=/board/boards/tb378fc" \
+              -e "PATH=/usr/lib/llvm-21/bin:/usr/bin:/bin" \
+              erhai-macos-build:72bd104aabefd5bd \
+              python3 -c 'import runpy, tempfile; from pathlib import Path; kc = runpy.run_path("/project/tools/boot-build-kc.py"); hook = runpy.run_path("/project/tools/boot-hook.py"); fd = Path("/mnt/erhai-build/erhai-esp.fd").read_bytes(); td = tempfile.TemporaryDirectory(); shim = kc["loader_shim"](Path(td.name), len(fd), 0); Path("/mnt/erhai-build/boot-esp-persistent.img").write_bytes(hook["write_v4_boot"](shim + fd))'
             cp /mnt/erhai-build/stage0.bin /mnt/erhai-out/stage0.bin
             cp /mnt/erhai-build/boot-esp-persistent.img /mnt/erhai-out/boot-esp-persistent.img
             cp /mnt/erhai-build/UniXNU.efi /mnt/erhai-out/UniXNU.efi
@@ -211,7 +221,7 @@ jobs:
         run: rm -rf "$GITHUB_WORKSPACE/board-repo/firmware"
 
       - name: Save Erhai product cache
-        if: always() && steps.prod-cache.outputs.cache-hit != 'true'
+        if: always() && inputs.target != 'uefi-esp' && steps.prod-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
         with:
           path: /mnt/erhai-inputs/products
