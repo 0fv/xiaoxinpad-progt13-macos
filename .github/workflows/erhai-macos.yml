@@ -10,6 +10,7 @@ on:
         type: choice
         options:
           - boot
+          - uefi-esp
           - desktop
       layout:
         description: "Partition layout for desktop target"
@@ -178,6 +179,13 @@ jobs:
               --uefi /mnt/erhai-build/boot.img \
               -o /mnt/erhai-out/tb378fc-erhai-ram.img
             cp /mnt/erhai-build/boot.img /mnt/erhai-out/tb378fc-erhai-boot.img
+          elif [ "$TARGET" = "uefi-esp" ]; then
+            python3 tools/build boot --board-dir "$BOARD" --inputs /mnt/erhai-inputs --output /mnt/erhai-build \
+              --esp --persistent-data --reset-after 0
+            python3 tools/build stage0 --board-dir "$BOARD" --inputs /mnt/erhai-inputs --output /mnt/erhai-build --reboot-to-bootloader
+            cp /mnt/erhai-build/stage0.bin /mnt/erhai-out/stage0.bin
+            cp /mnt/erhai-build/boot-esp-persistent.img /mnt/erhai-out/boot-esp-persistent.img
+            cp /mnt/erhai-build/UniXNU.efi /mnt/erhai-out/UniXNU.efi
           else
             python3 tools/build desktop --board-dir "$BOARD" --inputs /mnt/erhai-inputs --output /mnt/erhai-build \
               --esp --persistent-data --reset-after 0 --disk-size-mib 102400
