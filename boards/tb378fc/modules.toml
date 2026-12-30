@@ -6,15 +6,20 @@ pins = "../../pins"
 
 # Kernel collection driver modules in link order.
 # Includes native SM8750 DPU (144/120/90 Hz), USB-C DP Alt Mode (Sm8750Dp), Adreno 830 GPU,
-# Iris VPU hardware video, Wi-Fi/BT (WCN7861 Peach), USB3 Host, ADSP/Power, dual AW99706B
-# backlight, and NVT-ts-spi (60A9) touch.
+# Iris VPU hardware video, Wi-Fi/BT/AirDrop (WCN7861 Peach), USB3 Host, ADSP/Power,
+# quad AW88480 speakers + mic + DP audio (Tb378fcAudio/Tb378fcAudioOutput),
+# ADSP sensors + auto-rotate (Sm8750Sensors), dual AW99706B backlight, and NVT-ts-spi (60A9) touch.
 modules = [
     "ARMPlatformStandIn", "Sm8750Gpu", "Sm8750Thermal", "NativeUfs", "NativeRamBlock", "NativeGopDisplay", "SoftwareAES",
     "ErhaiBootMailbox", "Sm8750Video", "Sm8750Dpu", "ErhaiButtons", "ErhaiTouch", "Sm8750Policy",
     "Sm8750Dwc3", "Sm8750Wifi", "Sm8750WifiEthernet", "Sm8750AirLink", "Sm8750Bluetooth", "ErhaiAdsp",
-    "ErhaiPower", "Sm8750UsbHost", "Sm8750Dp", "ErhaiBacklight",
-    "Sm8750UsbHostStackA2", "Sm8750XhciHost",
+    "Tb378fcAudio", "Tb378fcAudioOutput", "ErhaiPower", "Sm8750UsbHost", "Sm8750Dp", "ErhaiBacklight",
+    "Sm8750Sensors", "Sm8750UsbHostStackA2", "Sm8750XhciHost",
 ]
+
+[group.tb378fc-audio]
+modules = ["Tb378fcAudio", "Tb378fcAudioOutput"]
+uses = ["drivers/soc/audio", "drivers/soc/audio-input", "drivers/soc/audio-output"]
 
 [group.backlight]
 modules = ["ErhaiBacklight"]
