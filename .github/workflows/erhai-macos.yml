@@ -180,9 +180,7 @@ jobs:
             cp /mnt/erhai-build/boot.img /mnt/erhai-out/tb378fc-erhai-boot.img
           else
             python3 tools/build desktop --board-dir "$BOARD" --inputs /mnt/erhai-inputs --output /mnt/erhai-build \
-              --esp --persistent-data --reset-after 0 \
-              --layout "${{ inputs.layout || 'android-macos' }}" \
-              --android-gib "${{ inputs.android_gib || '32' }}"
+              --esp --persistent-data --reset-after 0 --disk-size-mib 102400
             python3 tools/build stage0 --board-dir "$BOARD" --inputs /mnt/erhai-inputs --output /mnt/erhai-build --reboot-to-bootloader
             python3 tools/boot-hook.py --no-android \
               --board "$BOARD/board.toml" \
@@ -193,6 +191,10 @@ jobs:
               -o /mnt/erhai-out/tb378fc-erhai-desktop-ram.img
             cp /mnt/erhai-build/BOOT.BIN /mnt/erhai-out/BOOT.BIN
             cp /mnt/erhai-build/boot-esp-persistent.img /mnt/erhai-out/boot-esp-persistent.img
+            cp /mnt/erhai-build/UniXNU.efi /mnt/erhai-out/UniXNU.efi
+            tar --sparse -C /mnt/erhai-build/desktop/volumes -cf - disk.img \
+              | zstd -T0 -3 \
+              | split -b 1500M -d -a 2 - /mnt/erhai-out/disk.img.tar.zst.part-
           fi
           ls -lh /mnt/erhai-out
 
