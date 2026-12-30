@@ -71,6 +71,20 @@ jobs:
           git -C erhai remote add origin https://github.com/yzddmr6/onepluspad-2pro-macos.git
           git -C erhai fetch --depth 1 origin c19de4b5e850b762a1ce3d471b4d2b8133ddfad8
           git -C erhai checkout --detach FETCH_HEAD
+          # Align DSP low-DRAM slice to TB378FC stock cdsp_region (0x98900000, 20 MiB) from vboot_dtb_00.dts.
+          cat <<'EOF' > erhai/drivers/common/include/Sm8750DspMemory.h
+          #ifndef SM8750_DSP_MEMORY_H
+          #define SM8750_DSP_MEMORY_H
+          #define SM8750_DSP_MEMORY_BASE 0x98900000ull
+          #define SM8750_DSP_MEMORY_BYTES 0x1400000ull
+          #define SM8750_DSP_MEMORY_SENSORS 0x98900000ull
+          #define SM8750_DSP_MEMORY_SENSORS_BYTES 0x800000ull
+          #define SM8750_DSP_MEMORY_AUDIO 0x99100000ull
+          #define SM8750_DSP_MEMORY_AUDIO_BYTES 0xb00000ull
+          #define SM8750_DSP_MEMORY_SPARE 0x99c00000ull
+          #define SM8750_DSP_MEMORY_SPARE_BYTES 0x100000ull
+          #endif
+          EOF
 
       - name: Stage ephemeral TB378FC vendor firmware
         env:
