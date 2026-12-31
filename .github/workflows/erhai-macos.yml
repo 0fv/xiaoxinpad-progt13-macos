@@ -225,6 +225,7 @@ jobs:
               -o /mnt/erhai-out/tb378fc-erhai-ram.img
             cp /mnt/erhai-build/boot.img /mnt/erhai-out/tb378fc-erhai-boot.img
           elif [ "$TARGET" = "uefi-esp" ]; then
+            python3 ../board-repo/tools/tb378fc-maint/stage.py .
             python3 tools/build firmware --board-dir "$BOARD" --inputs /mnt/erhai-inputs --output /mnt/erhai-build --esp
             python3 tools/build stage0 --board-dir "$BOARD" --inputs /mnt/erhai-inputs --output /mnt/erhai-build --reboot-to-bootloader
             docker run --rm --platform linux/amd64 --network none --user "$(id -u):$(id -g)" \
