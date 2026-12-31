@@ -78,8 +78,10 @@ jobs:
           from pathlib import Path
           p = Path("erhai/drivers/soc/bluetooth/QcaCodec.h")
           s = p.read_text()
-          assert s.count("\"gngbtfw\"") == 1 and s.count("\"gngbtnv\"") == 1
-          p.write_text(s.replace("\"gngbtfw\"", "\"brhbtfw\"").replace("\"gngbtnv\"", "\"brhbtnv\""))
+          old_fw = "detail::put(out, cap, at, \"gngbtfw\")"
+          old_nv = "detail::put(out, cap, at, \"gngbtnv\")"
+          assert s.count(old_fw) == 1 and s.count(old_nv) == 1
+          p.write_text(s.replace(old_fw, "detail::put(out, cap, at, \"brhbtfw\")", 1).replace(old_nv, "detail::put(out, cap, at, \"brhbtnv\")", 1))
           # Ensure wifi-user Docker build receives BOARD_DIR so wcn7860-firmware embeds TB378FC firmware sizes.
           w = Path("erhai/tools/build-support/wifi.py")
           ws = w.read_text()
