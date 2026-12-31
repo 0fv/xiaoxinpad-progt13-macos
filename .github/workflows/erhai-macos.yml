@@ -3,6 +3,7 @@ name: TB378FC macOS 27.3.1 (Erhai Base) Cloud Build
 on:
   push:
     branches: [build/tb378fc-415g]
+    paths: [.github/workflows/erhai-macos.yml]
   workflow_dispatch:
     inputs:
       target:
@@ -38,14 +39,13 @@ on:
 
 concurrency:
   group: tb378fc-erhai-${{ github.ref }}
-  cancel-in-progress: false
+  cancel-in-progress: ${{ github.ref == 'refs/heads/build/tb378fc-415g' }}
 
 permissions:
   contents: write
 
 jobs:
   build:
-    if: github.event_name == 'workflow_dispatch' || github.event.created
     name: Build TB378FC (${{ inputs.target || 'desktop' }}) on Ubuntu 24.04
     runs-on: ubuntu-24.04
     timeout-minutes: 180
@@ -106,6 +106,15 @@ jobs:
           # Apply TB378FC power overlay (QTI/Lenovo autonomous charging + HQ47 input telemetry).
           python3 board-repo/drivers/board/tb378fc/power/apply_power_overlay.py \
             erhai/drivers/soc/power
+
+      - name: Check TB378FC camera overlay against pinned drivers
+        run: |
+          set -euo pipefail
+          CAM=erhai/drivers/soc/camera
+          python3 "$CAM/board-header.py" board-repo/boards/tb378fc/board.toml "$RUNNER_TEMP/ErhaiCameraBoard.h"
+          clang++ -std=c++17 -Wall -Wextra -I"$RUNNER_TEMP" -I"$CAM" -Ierhai/drivers/common/include \
+            board-repo/drivers/board/tb378fc/camera/tests/tb378fc_camera_host.cpp -o "$RUNNER_TEMP/tb378-camera"
+          "$RUNNER_TEMP/tb378-camera"
 
       - name: Stage ephemeral TB378FC vendor firmware
         env:
@@ -273,7 +282,8 @@ jobs:
                 | zstd -T0 -3 \
                 | split -b 1500M -d -a 2 - /mnt/erhai-out/disk.img.tar.zst.part-
             fi
-            rm -rf /mnt/erhai-build
+            # /mnt is root-owned. Empty the runner-owned workspace without removing its mount point.
+            find /mnt/erhai-build -mindepth 1 -maxdepth 1 -exec rm -rf -- {} +
           fi
           ls -lh /mnt/erhai-out
 
