@@ -25,6 +25,14 @@ on:
         required: false
         default: "32"
         type: string
+      export_disk:
+        description: "Archive and upload 20+ GiB disk.img.tar.zst parts for desktop target"
+        required: false
+        default: "true"
+        type: choice
+        options:
+          - "true"
+          - "false"
 
 concurrency:
   group: tb378fc-erhai-${{ github.ref }}
@@ -230,15 +238,20 @@ jobs:
             cp /mnt/erhai-build/BOOT.BIN /mnt/erhai-out/BOOT.BIN
             cp /mnt/erhai-build/boot-esp-persistent.img /mnt/erhai-out/boot-esp-persistent.img
             cp /mnt/erhai-build/UniXNU.efi /mnt/erhai-out/UniXNU.efi
-            tar --sparse -C /mnt/erhai-build/desktop/volumes -cf - disk.img \
-              | zstd -T0 -3 \
-              | split -b 1500M -d -a 2 - /mnt/erhai-out/disk.img.tar.zst.part-
+            if [ "${{ inputs.export_disk || 'true' }}" = "true" ]; then
+              tar --sparse -C /mnt/erhai-build/desktop/volumes -cf - disk.img \
+                | zstd -T0 -3 \
+                | split -b 1500M -d -a 2 - /mnt/erhai-out/disk.img.tar.zst.part-
+            fi
+            rm -rf /mnt/erhai-build
           fi
           ls -lh /mnt/erhai-out
 
-      - name: Clean ephemeral vendor firmware
+      - name: Clean ephemeral vendor firmware and sparse volume cache
         if: always()
-        run: rm -rf "$GITHUB_WORKSPACE/board-repo/firmware"
+        run: |
+          rm -rf "$GITHUB_WORKSPACE/board-repo/firmware"
+          rm -rf /mnt/erhai-inputs/products/disk /mnt/erhai-inputs/products/project
 
       - name: Save Erhai product cache
         if: always() && inputs.target != 'uefi-esp' && steps.prod-cache.outputs.cache-hit != 'true'
