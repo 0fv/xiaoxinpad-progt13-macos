@@ -15,6 +15,80 @@ def patch_once(path: Path, old: str, new: str, label: str) -> None:
     path.write_text(text.replace(old, new, 1))
 
 
+def apply_preview(app: Path) -> None:
+    """Retain the tested manual focus control and rear-only edge correction."""
+    def edit(name: str, changes) -> None:
+        for old, new in changes:
+            patch_once(app / name, old, new, name + " preview")
+
+    edit("CameraClient.h", [("- (BOOL)open;", "- (void)refocus;\n- (BOOL)open;")])
+    edit("CameraClient.m", [
+    ("- (NSBitmapImageRep *)frame {", """- (void)refocus { _focus = (ErhaiFocus){0}; }
+- (NSBitmapImageRep *)frame {"""),
+    ("            CFDataRef data = ", """            // Suppress narrow magenta excess across steep green-channel edges.
+            if (f.sensor == kSm8750CameraRear) {
+                for (unsigned y=1; y+1<h; ++y) for (unsigned x=1; x+1<w; ++x) {
+                    uint8_t *p = _bgraBuf + 4*(y*w+x);
+                    int excess = MIN(p[0],p[2]) - p[1];
+                    if (excess <= 12) continue;
+                    int dx = abs(p[-3]-p[5]), dy = abs(p[1-4*(int)w]-p[1+4*w]);
+                    int trim = (excess-8)*MIN(96,MAX(0,MAX(dx,dy)-40))/128;
+                    p[0] -= trim;
+                    p[2] -= trim;
+                }
+            }
+            CFDataRef data = """)])
+    edit("App.m", [
+    ("    atomic_uint _generation;", """    atomic_uint _generation, _manual;
+    NSSlider *_slider;
+    NSButton *_autoButton;"""),
+    ("    NSMenu *menu=", """    _status.frame=NSMakeRect(298,14,300,24);
+    _status.autoresizingMask=NSViewNotSizable;
+    _window.minSize=NSMakeSize(954,450);
+    _autoButton=[NSButton buttonWithTitle:@"Auto AF" target:self action:@selector(refocus:)];
+    _autoButton.frame=NSMakeRect(604,11,92,28);
+    [_window.contentView addSubview:_autoButton];
+    _slider=[NSSlider sliderWithValue:250 minValue:165 maxValue:729 target:self action:@selector(manual:)];
+    _slider.frame=NSMakeRect(706,12,228,26);
+    _slider.continuous=YES;
+    _slider.toolTip=@"Manual focus: far (left) to near (right)";
+    [_window.contentView addSubview:_slider];
+    NSMenu *menu="""),
+    ("- (void)switchCamera:(id)sender {", """- (void)manual:(id)sender {
+    atomic_store(&_manual,(unsigned)_slider.integerValue);
+}
+- (void)refocus:(id)sender {
+    atomic_store(&_manual,1);
+}
+- (void)switchCamera:(id)sender {"""),
+    ("    _latest=nil;", """    _slider.enabled=_autoButton.enabled=(sensor==1);
+    atomic_store(&_manual,0);
+    _latest=nil;"""),
+    ("            BOOL previewShown=NO;", "            unsigned previous=0;"),
+    ("                    NSBitmapImageRep *frame=", """                    if (sensor==1) {
+                        unsigned mode=atomic_load(&self->_manual);
+                        if (mode==1) {
+                            unsigned one=1;
+                            atomic_compare_exchange_strong(&self->_manual,&one,0);
+                            [client refocus]; mode=0;
+                        }
+                        client.fixedLens=mode>1;
+                        if (mode>1 && mode!=previous) {
+                            Sm8750CameraLiveLensState state={0};
+                            if ([client lens:mode state:&state]) previous=mode;
+                        } else if (!mode) previous=0;
+                    }
+                    NSBitmapImageRep *frame="""),
+    ("""                    const BOOL updateStatus=!previewShown;
+                    previewShown=YES;""", """                    Sm8750CameraLiveLensState l={0};
+                    NSString *status=@"Front";
+                    if(sensor==1 && [client lens:kSm8750CameraLensKeep state:&l])
+                        status=[NSString stringWithFormat:@"%@ %u   pos %u   moves %u   scan %u",
+                            client.fixedLens ? @"MF" : @"AF",l.state,l.position,l.moves,client.focus->scans];"""),
+    ('if (updateStatus) self->_status.stringValue=@"Preview";', """self->_status.stringValue=status;
+                        if(sensor==1 && !atomic_load(&self->_manual)) self->_slider.integerValue=l.position;""")])
+
+
 def apply(cam_dir: Path, board_cam_dir: Path) -> None:
     # 1. Replace sensor implementation, register tables, and lens shading tables
     shutil.copyfile(board_cam_dir / "Tb378fcCameraSensors.h", cam_dir / "SmartSens.h")
@@ -224,6 +298,51 @@ def apply(cam_dir: Path, board_cam_dir: Path) -> None:
         "CameraTables modes",
     )
 
+    # Keep the single-frame limit; size the live window and its L3 tables
+    # for two full GC08A8 frames. The allocator only wires the selected arena.
+    patch_once(cam_dir / "CameraSmmuWindow.h",
+               "// The largest arena of a mode, the rear sensor's 4160x3120 RAW10 frame and its guard (CameraStream.h checks every mode against it).\n"
+               "constexpr uint32_t kMaxCameraArenaBytes = 16u << 20;",
+               "constexpr uint32_t kMaxSingleArenaBytes = 16u << 20;  // OV13B10 4208x3120 plus guard\n"
+               "constexpr uint32_t kMaxCameraArenaBytes = 20u << 20;  // GC08A8 live pair plus guards",
+               "GC08A8 double-buffer DMA window")
+    stream = cam_dir / "CameraStream.h"
+    patch_once(stream, "limit = kMaxCameraArenaBytes, guard", "limit = kMaxSingleArenaBytes, guard",
+               "single frame limit")
+    patch_once(stream, "f.arena == kMaxCameraArenaBytes", "f.arena == kMaxSingleArenaBytes",
+               "largest single frame")
+    patch_once(stream, "kMaxCameraArenaBytes is not the largest camera mode's arena",
+               "kMaxSingleArenaBytes must match the largest single-frame arena", "single arena assertion")
+    patch_once(stream, "inline bool pairLayout(", "constexpr bool pairLayout(", "constexpr pair layout")
+    patch_once(stream, "  FrameLayout f;\n  if (!frameLayout(width, height, f))",
+               "  FrameLayout f{};\n  if (!frameLayout(width, height, f))", "initialize pair layout")
+    patch_once(stream, "// One frame's statistics:",
+               """constexpr bool gc08a8LivePairFits()
+{
+  PairLayout p{};
+  return pairLayout(3264, 2448, p) && p.arena == kMaxCameraArenaBytes;
+}
+static_assert(gc08a8LivePairFits(), "GC08A8 must fit two guarded RAW10 buffers");
+
+// One frame's statistics:""", "front pair compile-time check")
+    patch_once(stream, "a pair takes no more than the largest frame,\n// so a full readout has one target.",
+               "the front full readout fits a pair; rear full readout stays single.", "pair layout notes")
+    patch_once(stream, "Live with two targets (binning): A and B with their guards in the same window; full readout does not fit (single).",
+               "Live preview uses two guarded targets where the mode fits.", "live target notes")
+
+    # Both Lenovo modes store HTS in a and VTS in b. Live preview and
+    # exposure limits must select the same timing as sensor configuration.
+    stream = cam_dir / "CameraStream.h"
+    patch_once(stream, 'mode_ = tableMode(rear_ ? "sc1300cs" : "sc820cs", r_.width, r_.height);',
+               'mode_ = tb378fcMode(rear_, r_.width, r_.height);', "live mode selection")
+    patch_once(stream, '// Bytes as hex digits',
+               'inline const CameraTableMode *tb378fcMode(bool rear, unsigned w, unsigned h)\n'
+               '{ return tableMode(rear ? "ov13b10" : "gc08a8", w, h); }\n\n'
+               '// Bytes as hex digits', "Lenovo mode lookup")
+    for suffix in (" : 0;", " - xf().eMargin"):
+        patch_once(stream, "mode_ ? (rear_ ? mode_->b : mode_->c)" + suffix,
+                   "mode_ ? mode_->b" + suffix, "Lenovo VTS " + suffix)
+
     # 8. LensMotor.h: GT9772B init sequence (TB378FC rear actuator, I2C 0x0c, position reg 0x03)
     patch_once(
         cam_dir / "LensMotor.h",
@@ -243,6 +362,74 @@ def apply(cam_dir: Path, board_cam_dir: Path) -> None:
         "LensMotor GT9772B setup",
     )
 
+    # GT9772B module calibration at offset 0x40 contains big-endian words.
+    patch_once(
+        cam_dir / "ErhaiCameraFocus.h",
+        "const uint32_t near = lens->stored[0] | (uint32_t)lens->stored[1] << 8, far = lens->stored[2] | (uint32_t)lens->stored[3] << 8;",
+        "const uint32_t near = (uint32_t)lens->stored[0] << 8 | lens->stored[1], far = (uint32_t)lens->stored[2] << 8 | lens->stored[3];",
+        "GT9772B big-endian AF calibration",
+    )
+
+    # Cover the wider calibrated travel with smaller steps. Retain one
+    # step past infinity and two past near, including the fine-scan margin.
+    focus = cam_dir / "ErhaiCameraFocus.h"
+    patch_once(focus, "kErhaiFocusCoarseSteps = 9", "kErhaiFocusCoarseSteps = 12",
+               "GT9772B coarse sample count")
+    patch_once(focus, "(near - far) / 5u", "(near - far) / 8u",
+               "GT9772B coarse step")
+
+    # The GC08A8 uses the opposite red/blue order to the OV13B10.
+    patch_once(
+        cam_dir / "CameraLease.h",
+        "bytes/height,kSensorBayer,64,",
+        "bytes/height,sensor == kSm8750CameraFront ? kSm8750CameraRGGB : kSensorBayer,64,",
+        "GC08A8 native RGGB frame metadata",
+    )
+
+    # Neutralize magenta where green approaches RAW clipping. Keep the
+    # front sensor and the ordinary midtone colour response unchanged.
+    isp = cam_dir / "ErhaiCameraIsp.h"
+    patch_once(isp, "// Apply AWB scaling, highlight pre-clamp",
+               """static inline void tb378fcHighlight(uint32_t width, uint32_t height, uint32_t green,
+                                     int32_t *r, int32_t *g, int32_t *b)
+{
+  if (width != 2104 || height != 1560 || green <= 600) return;
+  const int32_t weight = green >= 920 ? 320 : (int32_t)green - 600;
+  const int32_t common = (*r < *b ? *r : *b) - *g;
+  if (common <= 0) return;
+  const int32_t lift = (common * weight + 160) / 320;
+  *g += lift;
+  if (green >= 920) {
+    *r = *g;
+    *b = *g;
+  } else {
+    *r -= ((*r - *g) * weight + 160) / 320;
+    *b -= ((*b - *g) * weight + 160) / 320;
+  }
+}
+
+// Apply AWB scaling, highlight pre-clamp""", "rear highlight correction")
+    patch_once(isp, "static inline void erhaiIspShadePixelCcm(uint32_t lr,",
+               "static inline void tb378fcShade(uint32_t width, uint32_t height, uint32_t lr,", "sensor-aware CCM")
+    patch_once(isp, "  if (ab > 4095) ab = 4095;",
+               "  if (ab > 4095) ab = 4095;\n  tb378fcHighlight(width, height, lg, &ar, &ag, &ab);", "highlight guard")
+    patch_once(isp, "static inline void erhaiIspShadePixel(uint32_t lr,",
+               """static inline void erhaiIspShadePixelCcm(uint32_t lr, uint32_t lg, uint32_t lb,
+    uint32_t mr, uint32_t mg, uint32_t mb, const ErhaiIspCcm *ccm, const uint8_t *lut,
+    uint8_t *r, uint8_t *g, uint8_t *b)
+{
+  tb378fcShade(0, 0, lr, lg, lb, mr, mg, mb, ccm, lut, r, g, b);
+}
+
+static inline void erhaiIspShadePixel(uint32_t lr,""", "preserve generic CCM interface")
+    old = "erhaiIspShadePixelCcm(lr, lg, lb, mulR, mulG, mulB, &ccm, lut, &r8, &g8, &b8);"
+    new = "tb378fcShade(job->srcW, job->srcH, lr, lg, lb, mulR, mulG, mulB, &ccm, lut, &r8, &g8, &b8);"
+    text = isp.read_text()
+    if text.count(new) != 2:
+        if text.count(old) != 2:
+            raise RuntimeError("expected BGRA and 420v paths")
+        isp.write_text(text.replace(old, new))
+
     # 9. ErhaiCameraIsp.h: TB378FC lineNs, outside=0, luxCount from sizeof()
     patch_once(
         cam_dir / "ErhaiCameraIsp.h",
@@ -250,16 +437,22 @@ def apply(cam_dir: Path, board_cam_dir: Path) -> None:
         "       {kErhaiShadingRear, NULL, kErhaiShadingRearLux, 8u, 1e9f / 30.0f / 3200.0f, 12.0f / 2104.0f}},\n"
         "      {1, ERHAI_ISP_DEFAULT_CCM, /* kSm8750CameraFront (2) */\n"
         "       {kErhaiShadingFront, kErhaiShadingFrontWarm, kErhaiShadingFrontLux, 4u, 1e9f / 30.0f / 2500.0f, 0.0f}},",
-        "      {1, ERHAI_ISP_DEFAULT_CCM, /* kSm8750CameraRear (1) */\n"
+        "      {0, ERHAI_ISP_DEFAULT_CCM, /* kSm8750CameraRear (1) */\n"
         "       {kErhaiShadingRear, NULL, kErhaiShadingRearLux,\n"
         "        (uint32_t)(sizeof(kErhaiShadingRearLux) / sizeof(kErhaiShadingRearLux[0])),\n"
         "        1e9f / 30.0f / 3196.0f, 0.0f}},\n"
-        "      {1, ERHAI_ISP_DEFAULT_CCM, /* kSm8750CameraFront (2) */\n"
+        "      {0, ERHAI_ISP_DEFAULT_CCM, /* kSm8750CameraFront (2) */\n"
         "       {kErhaiShadingFront, kErhaiShadingFrontWarm, kErhaiShadingFrontLux,\n"
         "        (uint32_t)(sizeof(kErhaiShadingFrontLux) / sizeof(kErhaiShadingFrontLux[0])),\n"
         "        1e9f / 30.0f / 2548.0f, 0.0f}},",
         "ErhaiCameraIsp TB378FC shading params",
     )
+
+    # Some host tests stage only drivers/soc/camera.
+    if cam_dir.parts[-3:] == ("drivers", "soc", "camera"):
+        app = cam_dir.resolve().parents[2] / "userland/camera"
+        if app.is_dir():
+            apply_preview(app)
 
 
 if __name__ == "__main__":

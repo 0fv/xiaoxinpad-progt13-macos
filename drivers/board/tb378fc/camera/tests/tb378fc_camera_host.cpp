@@ -8,6 +8,8 @@
 #include <vector>
 
 #include "CameraHw.h"
+#include "CameraLease.h"
+#include "ErhaiCameraFocus.h"
 #include "CameraPower.h"
 #include "CameraStream.h"
 #include "ErhaiCameraIsp.h"
@@ -180,12 +182,54 @@ void testBoardAndLayouts() {
     FrameLayout f;
     PairLayout p;
     assert(frameLayout(2104, 1560, f) && pairLayout(2104, 1560, p));
-    assert(frameLayout(4208, 3120, f) && f.arena == kMaxCameraArenaBytes && !pairLayout(4208, 3120, p));
-    assert(frameLayout(3264, 2448, f) && !pairLayout(3264, 2448, p));
+    assert(frameLayout(4208, 3120, f) && f.arena == kMaxSingleArenaBytes && !pairLayout(4208, 3120, p));
+    assert(frameLayout(3264, 2448, f) && pairLayout(3264, 2448, p));
+    assert(f.arena == (10u << 20) && f.stride == 4080 && p.payload == 9987840);
+    assert(p.arena == (20u << 20) && p.second % kIovaPageBytes == 0);
+    assert(p.second >= p.payload + (256u << 10));
+    assert(p.arena >= p.second + p.payload + (256u << 10));
+    const unsigned nt = iova::tablePagesForRange(kIovaWindowBase, p.arena);
+    assert(nt == 12 && nt == iova::kMaxTablePages);
+    std::vector<uint64_t> pages(p.arena / kIovaPageBytes), tables(nt * 512), pt(nt);
+    for (size_t i=0; i<pages.size(); ++i) pages[i] = 0x10000000ull + i * 8192;
+    for (size_t i=0; i<nt; ++i) pt[i] = 0x30000000ull + i * 8192;
+    iova::Window win{};
+    assert(!iova::buildPageWindow(win, tables.data(), pt.data(), nt-1, pages.data(), pages.size(), kIovaWindowBase));
+    assert(iova::buildPageWindow(win, tables.data(), pt.data(), nt, pages.data(), pages.size(), kIovaWindowBase));
+    for (size_t i=0; i<pages.size(); ++i)
+        assert(iova::translate(win, kIovaWindowBase + i * kIovaPageBytes) == pages[i]);
+    assert(!iova::translate(win, kIovaWindowBase - 1));
+    assert(!iova::translate(win, kIovaWindowBase + p.arena));
+    printf("PASS: GC08A8 guarded pair, 5120 pages, 12 table pages and unmapped boundaries\n");
 
     // Verify ISP shading params
     const ErhaiIspSensorParams *rp = erhaiIspSensorParams(kSm8750CameraRear);
     const ErhaiIspSensorParams *fp = erhaiIspSensorParams(kSm8750CameraFront);
+    assert(rp && fp && rp->rotate180 == 0 && fp->rotate180 == 0);
+    auto rear = describeLiveFrame(kSm8750CameraRear, 0, 2104, 1560, 4118400, 1, 1024, 1, 0, 0);
+    auto front = describeLiveFrame(kSm8750CameraFront, 0, 3264, 2448, 9987840, 1, 1024, 1, 0, 0);
+    assert(rear.bayer == kSm8750CameraBGGR && front.bayer == kSm8750CameraRGGB);
+    Sm8750CameraLiveLensState lens{};
+    lens.state = kSm8750CameraLensOn;
+    ErhaiFocus focus{};
+    assert(!erhaiFocusDue(&focus, &rear, &lens, 1.0));
+    assert(focus.state == kErhaiFocusOff && focus.want == 0);
+    const uint8_t calibration[] = {0x02, 0xa7, 0x00, 0xfa, 0x02, 0xd9};
+    memcpy(lens.stored, calibration, sizeof calibration);
+    assert(!erhaiFocusDue(&focus, &rear, &lens, 1.0));
+    assert(focus.infinity == 250 && focus.coarse == 53 && focus.want == 197 && focus.count == 12);
+    assert(focus.state == kErhaiFocusWait);
+    lens.position = focus.want;
+    rear.sofTicks = 100000000;
+    assert(erhaiFocusDue(&focus, &rear, &lens, 1.0));
+    printf("PASS: GT9772B calibration and initial autofocus request\n");
+    int32_t r=4095, g=2700, b=3900;
+    tb378fcHighlight(3264,2448,950,&r,&g,&b);
+    assert(r==4095 && g==2700 && b==3900);
+    tb378fcHighlight(2104,1560,450,&r,&g,&b);
+    assert(r==4095 && g==2700 && b==3900);
+    tb378fcHighlight(2104,1560,950,&r,&g,&b);
+    assert(r==3900 && g==3900 && b==3900);
     assert(rp && rp->shading.gains == kErhaiShadingRear && rp->shading.luxCount == 4u);
     assert(fp && fp->shading.gains == kErhaiShadingFront && fp->shading.warm == kErhaiShadingFrontWarm && fp->shading.luxCount == 4u);
 
@@ -208,6 +252,13 @@ void testBoardAndLayouts() {
 }  // namespace
 
 int main() {
+    for (bool rear : {true, false}) for (bool bin : {true, false}) {
+        const auto mode = erhaicamera::mode(rear ? erhaicamera::Sensor::rear : erhaicamera::Sensor::front, bin);
+        const auto *timing = tb378fcMode(rear, mode.width, mode.height);
+        assert(timing && timing->a == mode.hts && timing->b == mode.vts);
+        assert(!tb378fcMode(!rear, mode.width, mode.height));
+    }
+    printf("PASS: live camera mode lookup and timing\n");
     testOv13b10();
     testGc08a8();
     testGt9772bLens();
