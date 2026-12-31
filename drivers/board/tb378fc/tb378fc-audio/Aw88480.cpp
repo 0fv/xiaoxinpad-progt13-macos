@@ -20,7 +20,12 @@ constexpr uint32_t kTlmmEgpioEnable = 1u << 12;
 constexpr uint16_t kAw88480ChipId   = 0x2418u;
 constexpr uint8_t  kAwRegId         = 0x00u;
 constexpr uint8_t  kAwRegSysctrl    = 0x04u;
-constexpr uint8_t  kAwRegHagcVol    = 0x0cu;
+constexpr uint8_t  kAwRegVolume     = 0x05u;
+// AW88480 profile 0 (TB378FC aw882xx_acf.bin), inverted BCLK for AudioReach.
+// AMPPD and PWDN are active high. Keep both mutes set during transitions.
+constexpr uint16_t kPlaying = 0x9050;
+constexpr uint16_t kMuted = kPlaying | 0x4100;
+constexpr uint16_t kStandby = kMuted | 3;
 
 struct AmpDesc {
     uint8_t addr;
@@ -147,40 +152,64 @@ bool ampsProbe() {
     return gPresentMask != 0;
 }
 
-int ampsOn(void *) {
-    if (!gPresentMask) return -1;
-    ensureMuxed();
-    for (unsigned i = 0; i < 4; ++i) {
-        if (!(gPresentMask & (1u << i))) continue;
-        const uint8_t addr = kAmps[i].addr;
-        uint16_t sysctrl = 0;
-        if (readReg16(addr, kAwRegSysctrl, sysctrl)) {
-            /* Clear PWDN (bit 0) and HMUTE (bit 8), enable AMP (bit 1) + I2SEN (bit 6). */
-            sysctrl = uint16_t((sysctrl & ~0x0101u) | 0x0042u);
-            writeReg16(addr, kAwRegSysctrl, sysctrl);
-        }
-        /* Set moderate 0 dB gain (0x0000 attenuation) on HAGC volume register. */
-        writeReg16(addr, kAwRegHagcVol, 0x0000u);
+static bool clockReady(uint8_t addr) {
+    uint16_t status = 0;
+    for (unsigned attempt = 0; attempt < 10; ++attempt) {
+        IOSleep(2);
+        if (!readReg16(addr, 1, status)) return false;
+        if ((status & 0x11) == 0x11) return true;
     }
-    finishBurst();
-    return 0;
+    IOLog("AW88480 addr=%x SYSST=%04x clock timeout\n", addr, status);
+    return false;
+}
+
+static bool lockPll(uint8_t addr) {
+    if (clockReady(addr)) return true;
+    // PID 0x2418 PLL mode retry. Return to the profile CCO setting.
+    return writeReg16(addr, 0x25, 0x8301) && clockReady(addr) &&
+           writeReg16(addr, 0x25, 0xa301) && clockReady(addr);
 }
 
 int ampsOff(void *) {
     if (!gPresentMask) return 0;
     ensureMuxed();
+    bool ok = true;
     for (unsigned i = 0; i < 4; ++i) {
         if (!(gPresentMask & (1u << i))) continue;
-        const uint8_t addr = kAmps[i].addr;
-        uint16_t sysctrl = 0;
-        if (readReg16(addr, kAwRegSysctrl, sysctrl)) {
-            /* Set HMUTE (bit 8) and PWDN (bit 0). */
-            sysctrl = uint16_t(sysctrl | 0x0101u);
-            writeReg16(addr, kAwRegSysctrl, sysctrl);
-        }
+        const auto addr = kAmps[i].addr;
+        if (!writeReg16(addr, kAwRegSysctrl, kMuted)) ok = false;
+        IOSleep(1);
+        if (!writeReg16(addr, kAwRegSysctrl, kStandby)) ok = false;
+    }
+    finishBurst();
+    return ok ? 0 : -1;
+}
+
+int ampsOn(void *) {
+    if (gPresentMask != 0xf) return -1;
+    ensureMuxed();
+    for (const auto &amp : kAmps) {
+        const auto addr = amp.addr;
+        // 48 kHz, eight 32-bit slots. Disable feedback TX for playback.
+        if (!writeReg16(addr, kAwRegSysctrl, kStandby) ||
+            !writeReg16(addr, 0x25, 0xa301) ||
+            !writeReg16(addr, kAwRegVolume, 0x20c0) ||
+            !writeReg16(addr, 6, 0x25e8) ||
+            !writeReg16(addr, 7, uint16_t(0xd000u | (amp.slot * 0x111u))) ||
+            !writeReg16(addr, 8, 0x24c0) ||
+            !writeReg16(addr, kAwRegSysctrl, kMuted | 2) ||
+            !lockPll(addr) ||
+            !writeReg16(addr, kAwRegSysctrl, kMuted) ||
+            !clockReady(addr)) goto failure;
+    }
+    for (const auto &amp : kAmps) {
+        if (!writeReg16(amp.addr, kAwRegSysctrl, kPlaying)) goto failure;
     }
     finishBurst();
     return 0;
+failure:
+    ampsOff(nullptr);
+    return -1;
 }
 
 bool tdmPins(bool enable) {

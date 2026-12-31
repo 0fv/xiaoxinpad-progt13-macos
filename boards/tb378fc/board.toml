@@ -155,7 +155,8 @@ default_level = 906
 [tlmm]
 reserved_ranges = [[36, 4], [74, 1]]
 
-# Stock dtbo_60.dts fragment@70 wlan_peach (WCN7861 Peach): note vdd-wlan-dig uses S4J (smpj4).
+# SunP V8 Peach wiring (stock dtbo_63.dts). Live cmd-db lists smpf5
+# at 0x43900 and no smpj4. Both WLAN and Bluetooth share this rail.
 [wifi]
 wlan_en = 16
 sw_ctrl = 18
@@ -190,8 +191,8 @@ max_mv = 1036
 
 [[wifi.rails]]
 supply = "vdddig"
-regulator = "vreg_s4j_0p85"
-resource = "smpj4"
+regulator = "vreg_s5f_0p85"
+resource = "smpf5"
 initial_mode = "hpm"
 min_mv = 876
 max_mv = 1000
@@ -228,23 +229,24 @@ initial_mode = "hpm"
 min_mv = 1200
 max_mv = 1256
 
-# Stock TB378_ZUXOS_2.0.10.360 NON-HLOS.bin /image/peach/ firmware digests.
+# WCN7860 HTT 3.136 from pinned erhai C.34. Lenovo HTT 3.140 crashes on first TCL TX.
 [[wifi.firmware]]
 name = "amss20.bin"
-size = 6967360
-sha256 = "fec2c8d5354d4b3686ac5a6f06f96e29ec2f645bbc374d7bf3dce55e3ef8e476"
-sbl_sha256 = "b2e283d463ff79d42f9df8cac1a1307ae417678e689239dec61abb379bf34a8c"
+size = 6840384
+sha256 = "f89a5348a4076d4db062eb335ac97b5fb028397bd3d21c96a837fb138503d84e"
+sbl_sha256 = "a195d51da0d80cc3727c0c22d84ba5286eff6e0c4f6540ed331fe733ea1bdb22"
 
 [[wifi.firmware]]
 name = "phy_ucode20.elf"
 size = 290816
-sha256 = "9ce44f8aca32e357d89cff23e8124e78fc34389574e8e788b2d36d9ffea6bdf7"
+sha256 = "fbe4ea920c38454b12d612f7c16e68a572a714aeca60d65c994abe1b516b24ba"
 
 [[wifi.firmware]]
 name = "aux_ucode20.elf"
 size = 61440
-sha256 = "657eb8f5eaa37571c5926860e88555a4a28d2fbf9b88bb674bf1c65d2f8876d2"
+sha256 = "5360d1b26c3b2458f3df30a0c690a17bc0f4b6952f36b805810061ff9be7995b"
 
+# Retain TB378FC board calibration, regulatory data and trace configuration.
 [[wifi.firmware]]
 name = "bdwlan.elf"
 size = 125420
@@ -260,11 +262,11 @@ name = "qdss_trace_config_v2.cfg"
 size = 6237
 sha256 = "94251904525f36f69092db8abde1f5198bd32c8c5fa482448e7076e0e3bc0eab"
 
-# Stock vboot_dtb_00.dts reserved-memory carveouts for TB378FC.
+# Stock SunP (vboot_dtb_07/11.dts, SMEM SoC ID 639) reserved-memory carveouts for TB378FC.
 [adsp]
-image_base = 0x99e00000
-image_size = 0x02a00000
-dtb_base = 0x99d80000
+image_base = 0x9ee00000
+image_size = 0x03a80000
+dtb_base = 0x9ed80000
 dtb_size = 0x80000
 smem = 0x81d00000
 smem_size = 0x200000
@@ -275,7 +277,7 @@ rsc_drv = 0x16520000
 rsc_tcs_offset = 0xd00
 cmd_db = 0x81c60000
 cmd_db_size = 0x20000
-soccp_base = 0x96700000
+soccp_base = 0x9ec00000
 soccp_size = 0x180000
 
 # TB378FC quad AW88480 (0x34..0x37) on qupv3_se5_i2c (GPIO 52/53) + Sec TDM (GPIO 121..124).
@@ -424,9 +426,9 @@ hall_active_low = true
 lid_enabled = false
 sdam_poll_offset = 0x68
 
-# Stock vboot_dtb_00.dts: video_region@95f00000 (8 MiB).
+# Stock SunP vboot_dtb_07/11.dts: video_region@9c300000 (8 MiB).
 [video]
-carveout_base = 0x95f00000
+carveout_base = 0x9c300000
 carveout_size = 0x800000
 firmware_name = "qcom/sm8750/zhiyu/vpu35_4v.mbn"
 firmware_path = "Sm8750Video/vpu35_4v.mbn"
@@ -441,7 +443,7 @@ connectors = [
     { name = "battery-connector", label = "batt_con_therm_adc", reg = 0x74c, gen = 4, settle_us = 200, decimation = 340 },
 ]
 
-# Stock vboot_dtb_00.dts reserved-memory table for TB378FC ADSP/SLPI sensors + auto-rotate.
+# SunP vboot_dtb_07/11.dts fixed reservations plus the board panic log.
 [sensors]
 mount_matrix = [[0, 1, 0], [-1, 0, 0], [0, 0, 1]]
 light = "ambient_light"
@@ -450,50 +452,88 @@ stream_groups = [[0x1003, 0x80], [0x1043, 0x20]]
 esp_label = "macos_esp"
 esp_path = "EFI/DARWIN/erhai-sensors.pack"
 reserved = [
-    ["gunyah-hyp", 0x80000000, 0xe00000],
-    ["cpusys-vm-mem", 0x80e00000, 0x400000],
-    ["cpucp", 0x81200000, 0x100000],
+    ["gunyah-hyp", 0x80000000, 0x1200000],
+    ["cpucp", 0x81200000, 0x200000],
     ["xbl-dtlog", 0x81a00000, 0x40000],
     ["aop-image", 0x81c00000, 0x60000],
     ["aop-cmd-db", 0x81c60000, 0x20000],
-    ["aop-config", 0x81c80000, 0x20000],
-    ["tme-crash-dump", 0x81ca0000, 0x40000],
-    ["tme-log", 0x81ce0000, 0x4000],
-    ["uefi-log", 0x81ce4000, 0x10000],
-    ["chipinfo", 0x81cf4000, 0x1000],
+    ["aop-tme-uefi-merged", 0x81c80000, 0x74000],
     ["smem", 0x81d00000, 0x200000],
-    ["cpucp-scandump", 0x82200000, 0x180000],
+    ["pdp-ns-shared", 0x81f00000, 0x100000],
+    ["cpucp-scandump", 0x82000000, 0x380000],
     ["adsp-mhi", 0x82380000, 0x20000],
     ["soccp-sdi", 0x823a0000, 0x40000],
     ["pmic-minii-dump", 0x823e0000, 0x80000],
     ["pvmfw", 0x824a0000, 0x100000],
-    ["hyp-mem-db", 0x825a0000, 0x60000],
     ["global-sync", 0x82600000, 0x100000],
     ["tz-stat", 0x82700000, 0x100000],
     ["qdss", 0x82800000, 0x2000000],
-    ["dsm-partition-1", 0x84a00000, 0x3700000],
-    ["mpss", 0x88100000, 0xcd00000],
-    ["q6-mpss-dtb", 0x94e00000, 0x80000],
-    ["ipa-fw", 0x94e80000, 0x10000],
-    ["ipa-gsi", 0x94e90000, 0xa000],
-    ["gpu-micro-code", 0x94e9a000, 0x2000],
-    ["camera", 0x94f00000, 0x800000],
-    ["camera-2", 0x95700000, 0x800000],
-    ["video", 0x95f00000, 0x800000],
-    ["soccp", 0x96700000, 0x180000],
-    ["wpss", 0x97000000, 0x1900000],
-    ["cdsp", 0x98900000, 0x1400000],
-    ["q6-cdsp-dtb", 0x99d00000, 0x80000],
-    ["q6-adsp-dtb", 0x99d80000, 0x80000],
-    ["adspslpi", 0x99e00000, 0x2a00000],
-    ["wlan-msa", 0xa6400000, 0xc00000],
+    ["dsm-partition-1", 0x84a00000, 0x4900000],
+    ["dsm-partition-2", 0x89300000, 0xa80000],
+    ["mpss", 0x8ba00000, 0x1000],
+    ["q6-mpss-dtb", 0x9b000000, 0x80000],
+    ["ipa-fw", 0x9b080000, 0x10000],
+    ["ipa-gsi", 0x9b090000, 0xa000],
+    ["gpu-micro-code", 0x9b09a000, 0x2000],
+    ["lost-reg", 0x9b09c000, 0x4000],
+    ["spss", 0x9b0a0000, 0x1e0000],
+    ["spu-tz-shared", 0x9b280000, 0x40000],
+    ["spu-modem-shared", 0x9b2c0000, 0x40000],
+    ["camera", 0x9b300000, 0x800000],
+    ["camera-2", 0x9bb00000, 0x800000],
+    ["video", 0x9c300000, 0x800000],
+    ["cvp", 0x9cb00000, 0x700000],
+    ["cdsp", 0x9d200000, 0x1900000],
+    ["q6-cdsp-dtb", 0x9eb00000, 0x80000],
+    ["lost-reg-2", 0x9eb80000, 0x80000],
+    ["soccp", 0x9ec00000, 0x180000],
+    ["q6-adsp-dtb", 0x9ed80000, 0x80000],
+    ["adspslpi", 0x9ee00000, 0x3a80000],
     ["xbl-ramdump", 0xb8000000, 0x1c0000],
+    ["hwfence-shbuf", 0xd4e23000, 0x2dd000],
     ["tz-merged", 0xd8000000, 0x600000],
     ["trust-ui-vm", 0xf3800000, 0x4400000],
     ["oem-vm", 0xf7c00000, 0x4c00000],
-    ["llcc-lpi", 0xff800000, 0x180000],
+    ["llcc-lpi", 0xff800000, 0x800000],
     ["ramoops", 0x9fff00000, 0x100000],
 ]
+
+# Hardware reference: TB378_ZUXOS_2.0.10.360 dtbo_60.dts (fragment@77/79) + vboot_dtb_07.dts
+# + com.qti.sensormodule.{ov13b10_txd_rear,gc08a8_sunwin_front}.bin.
+# Rear:  OV13B10 (0x36) on CCI0 master 0 (GPIO113/114), MCLK3 (GPIO92, 19.2 MHz), TLMM GPIO11 reset, CSIPHY5, GT9772B (0x0c).
+# Front: GC08A8  (0x31) on BitI2C (GPIO117/118, CCI1 m0 pins), MCLK4 (GPIO93, 19.2 MHz), TLMM GPIO7 reset, CSIPHY1.
+[camera]
+rear_address = 0x36
+rear_cci_master = 0
+rear_sda = 113
+rear_scl = 114
+rear_mclk = 3
+rear_mclk_gpio = 92
+rear_reset_ppid = 0
+rear_reset_gpio = 11
+rear_phy = 5
+rear_link_hz = 560000000
+rear_lens_address = 0x0c     # GT9772B focus motor
+rear_eeprom_address = 0x50
+front_address = 0x31
+front_sda = 117
+front_scl = 118
+front_mclk = 4
+front_mclk_gpio = 93
+front_reset_gpio = 7
+front_phy = 1
+front_link_hz = 336000000
+mclk_hz = 19200000
+lanes = 4
+# cmd-db name, SPMI SID, LDO number, minimum millivolts:
+# [0] rear DVDD (L11B), [1] rear DOVDD (L10B), [2] rear AVDD (L8B),
+# [3] front DOVDD (L10B), [4] front DVDD (L1I), [5] front AVDD (L7B),
+# [6] rear VAF (L16B), [7] shared CSIPHY 1.2V (L3G),
+# [8] shared CSIPHY1 0.9V (L1F), [9] shared CSIPHY5 0.9V (L1F)
+rails = [["ldob11", 1, 11, 1200], ["ldob10", 1, 10, 1800], ["ldob8", 1, 8, 2800],
+         ["ldob10", 1, 10, 1800], ["ldoi1", 8, 1, 1200], ["ldob7", 1, 7, 2800],
+         ["ldob16", 1, 16, 2800],
+         ["ldog3", 6, 3, 1200], ["ldof1", 5, 1, 880], ["ldof1", 5, 1, 880]]
 
 # TB378FC 512 GB LUN 0 (sda) geometry.
 [installer]
@@ -516,6 +556,8 @@ project_ids = ["zhiyu"]
 super_last_lba = 6365607
 
 [boot]
+# SunP DSP, GPU and video carveouts are outside the loader's free runs.
+arguments = ["memory-outside=1"]
 # Omit device_tree so boot images use Android v4 header and TB378FC ABL supplies its own flash DTBO.
 unused_reservations = ["qdss", "dsm-partition-1", "dsm-partition-2", "mpss"]
 socs = [[0x27f, 0x10000], [0x27f, 0x20000], [0x100027f, 0x10000], [0x100027f, 0x20000],

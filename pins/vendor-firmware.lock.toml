@@ -6,30 +6,32 @@ archive_sha256 = "00000000000000000000000000000000000000000000000000000000000000
 stock_license = "LicenseRef-Lenovo-TB378FC-Stock"
 stock_license_note = "Original vendor firmware extracted from stock TB378_ZUXOS_2.0.10.360 QFIL package."
 
+# WCN7860 HTT 3.136 from pinned erhai C.34. Lenovo HTT 3.140 crashes on first TCL TX.
 [[file]]
 path = "WCN7860/amss20.bin"
-image = "NON-HLOS.bin"
+image = "modem.img"
 member = "/image/peach/amss20.bin"
-size = 6967360
-sha256 = "fec2c8d5354d4b3686ac5a6f06f96e29ec2f645bbc374d7bf3dce55e3ef8e476"
-license = "LicenseRef-Lenovo-TB378FC-Stock"
+size = 6840384
+sha256 = "f89a5348a4076d4db062eb335ac97b5fb028397bd3d21c96a837fb138503d84e"
+license = "LicenseRef-OnePlus-C34-Stock"
 
 [[file]]
 path = "WCN7860/phy_ucode20.elf"
-image = "NON-HLOS.bin"
+image = "modem.img"
 member = "/image/peach/phy_ucode20.elf"
 size = 290816
-sha256 = "9ce44f8aca32e357d89cff23e8124e78fc34389574e8e788b2d36d9ffea6bdf7"
-license = "LicenseRef-Lenovo-TB378FC-Stock"
+sha256 = "fbe4ea920c38454b12d612f7c16e68a572a714aeca60d65c994abe1b516b24ba"
+license = "LicenseRef-OnePlus-C34-Stock"
 
 [[file]]
 path = "WCN7860/aux_ucode20.elf"
-image = "NON-HLOS.bin"
+image = "modem.img"
 member = "/image/peach/aux_ucode20.elf"
 size = 61440
-sha256 = "657eb8f5eaa37571c5926860e88555a4a28d2fbf9b88bb674bf1c65d2f8876d2"
-license = "LicenseRef-Lenovo-TB378FC-Stock"
+sha256 = "5360d1b26c3b2458f3df30a0c690a17bc0f4b6952f36b805810061ff9be7995b"
+license = "LicenseRef-OnePlus-C34-Stock"
 
+# Retain TB378FC board calibration, regulatory data and trace configuration.
 [[file]]
 path = "WCN7860/bdwlan.elf"
 image = "NON-HLOS.bin"

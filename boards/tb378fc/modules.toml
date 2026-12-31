@@ -14,7 +14,7 @@ modules = [
     "ErhaiBootMailbox", "Sm8750Video", "Sm8750Dpu", "ErhaiButtons", "ErhaiTouch", "Sm8750Policy",
     "Sm8750Dwc3", "Sm8750Wifi", "Sm8750WifiEthernet", "Sm8750AirLink", "Sm8750Bluetooth", "ErhaiAdsp",
     "Tb378fcAudio", "Tb378fcAudioOutput", "ErhaiPower", "Sm8750UsbHost", "Sm8750Dp", "ErhaiBacklight",
-    "Sm8750Sensors", "Sm8750UsbHostStackA2", "Sm8750XhciHost",
+    "Sm8750Sensors", "Sm8750UsbHostStackA2", "Sm8750XhciHost", "Sm8750Camera",
 ]
 
 [group.tb378fc-audio]

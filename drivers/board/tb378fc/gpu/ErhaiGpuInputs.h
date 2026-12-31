@@ -17,7 +17,7 @@
 #define SM8750_GPU_WINDOW_SMMU {0x3da0000ULL, 0x40000ULL}  // boot DT adreno smmu reg
 #define SM8750_GPU_WINDOW_CMD_DB {0x81c60000ULL, 0x20000ULL}  // boot DT /reserved-memory/aop-cmd-db@81c60000 reg, no-map
 #define SM8750_GPU_WINDOW_SMEM {0x81d00000ULL, 0x200000ULL}  // boot DT /reserved-memory/smem@81d00000 reg, no-map
-#define SM8750_GPU_WINDOW_ZAP {0x94e9a000ULL, 0x2000ULL}  // TB378FC vboot_dtb_00.dts gpu_microcode_region@94e9a000, no-map
+#define SM8750_GPU_WINDOW_ZAP {0x9b09a000ULL, 0x2000ULL}  // TB378FC vboot_dtb_07/11.dts gpu_microcode_region@9b09a000, no-map
 #define SM8750_GPU_WINDOW_QFPROM {0x221c8000ULL, 0x1000ULL}  // boot DT qfprom reg
 #define SM8750_GPU_CHIP_ID 0x44050001u  // boot DT gpu compatible "qcom,adreno-44050001"
 #define SM8750_GPU_IRQ_GPU 332u  // boot DT gpu interrupt (INTID)

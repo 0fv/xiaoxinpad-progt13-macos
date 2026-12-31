@@ -103,13 +103,8 @@ static inline int nt36536_read_trim(struct touch_spi *spi, struct nt36536_trim *
     trim->dummy_rx = touch_spi_exchange_byte(spi, 0, 0);
     for (unsigned n = 0; n < sizeof(trim->id); ++n) trim->id[n] = touch_spi_exchange_byte(spi, 0, 0);
     touch_spi_end(spi);
-    /* Accept both NT36536 (erhai) and NT36526 (TB378FC 60A9) non-zero, non-0xFF trim IDs. */
-    int any_nonzero = 0, any_nonff = 0;
-    for (unsigned n = 0; n < sizeof(trim->id); ++n) {
-        if (trim->id[n] != 0x00u) any_nonzero = 1;
-        if (trim->id[n] != 0xffu) any_nonff = 1;
-    }
-    return any_nonzero && any_nonff;
+    /* Byte two is unmasked in the silicon trim table. */
+    return trim->id[0] == 0x15 && trim->id[1] == 0x0e && trim->id[3] == 0x23 && trim->id[4] == 0x65 && trim->id[5] == 0x03;
 }
 
 /* nt36536.h RST_COMPLETE_STATE: RESET_STATE_INIT..RESET_STATE_MAX. */
@@ -118,15 +113,18 @@ static inline int nt36536_reset_complete(uint8_t state)
     return state >= 0xa0 && state <= 0xaf;
 }
 
-/* Downloads the 258048-byte image after nt36536_read_trim() and starts it. Returns null with NT36536_FIRMWARE_INFO in reply,
+/* Downloads the 253952-byte image after nt36536_read_trim() and starts it. Returns null with NT36536_FIRMWARE_INFO in reply,
  * or the name of the step that failed with the answer it failed on. */
 static inline const char *nt36536_load(struct touch_spi *spi, const uint8_t *image, struct nt36536_reply *reply)
 {
+    /* Pinned TB378FC 60A9 image. Main descriptors at 0x220/0x230 give
+     * offset, address, last byte index and CRC. The two cascade descriptors
+     * at 0xf0/0x1f0 give address, last byte index and offset. */
     static const struct {
         uint32_t address, offset, size, crc;
     } parts[4] = {
-        {0, 0x250, 0x1fe44, 0xa6b863ae}, {0x100000, 0x22000, 0x159f8, 0xdf14ad7e},
-        {0x1159f8, 0, 0x100, 0}, {0x115af8, 0x100, 0x100, 0},
+        {0, 0x250, 0x1ea1c, 0xcb014eec}, {0x100000, 0x22000, 0x15960, 0x7c1ebb2d},
+        {0x115960, 0, 0x100, 0}, {0x115a60, 0x100, 0x100, 0},
     };
     uint8_t *state = reply->bytes;
 

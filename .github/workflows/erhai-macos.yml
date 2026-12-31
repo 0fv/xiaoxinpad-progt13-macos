@@ -72,20 +72,27 @@ jobs:
           git -C erhai remote add origin https://github.com/yzddmr6/onepluspad-2pro-macos.git
           git -C erhai fetch --depth 1 origin c19de4b5e850b762a1ce3d471b4d2b8133ddfad8
           git -C erhai checkout --detach FETCH_HEAD
-          # Align DSP low-DRAM slice to TB378FC stock cdsp_region (0x98900000, 20 MiB) from vboot_dtb_00.dts.
-          cat <<'EOF' > erhai/drivers/common/include/Sm8750DspMemory.h
-          #ifndef SM8750_DSP_MEMORY_H
-          #define SM8750_DSP_MEMORY_H
-          #define SM8750_DSP_MEMORY_BASE 0x98900000ull
-          #define SM8750_DSP_MEMORY_BYTES 0x1400000ull
-          #define SM8750_DSP_MEMORY_SENSORS 0x98900000ull
-          #define SM8750_DSP_MEMORY_SENSORS_BYTES 0x800000ull
-          #define SM8750_DSP_MEMORY_AUDIO 0x99100000ull
-          #define SM8750_DSP_MEMORY_AUDIO_BYTES 0xb00000ull
-          #define SM8750_DSP_MEMORY_SPARE 0x99c00000ull
-          #define SM8750_DSP_MEMORY_SPARE_BYTES 0x100000ull
-          #endif
-          EOF
+          # SunP (vboot_dtb_07/11.dts) cdsp_region is 0x9d200000 (25 MiB), matching upstream Sm8750DspMemory.h.
+          # TB378FC Bluetooth uses Brahma (brh) firmware in bluetooth_a (BTFW.BRAHMA.2.0.0), not Ganges (gng).
+          python3 -c '
+          from pathlib import Path
+          p = Path("erhai/drivers/soc/bluetooth/QcaCodec.h")
+          s = p.read_text()
+          assert s.count("\"gngbtfw\"") == 1 and s.count("\"gngbtnv\"") == 1
+          p.write_text(s.replace("\"gngbtfw\"", "\"brhbtfw\"").replace("\"gngbtnv\"", "\"brhbtnv\""))
+          # Ensure wifi-user Docker build receives BOARD_DIR so wcn7860-firmware embeds TB378FC firmware sizes.
+          w = Path("erhai/tools/build-support/wifi.py")
+          ws = w.read_text()
+          needle = "*build[\x27compile_cache_args\x27](inputs),"
+          assert ws.count(needle) == 1
+          w.write_text(ws.replace(needle, "*board()[\x27docker_args\x27](), " + needle, 1))
+          '
+          # Apply TB378FC dual camera overlay (OV13B10 rear + GC08A8 front + GT9772B focus motor).
+          python3 board-repo/drivers/board/tb378fc/camera/apply_camera_overlay.py \
+            erhai/drivers/soc/camera board-repo/drivers/board/tb378fc/camera
+          # Apply TB378FC power overlay (QTI/Lenovo autonomous charging + HQ47 input telemetry).
+          python3 board-repo/drivers/board/tb378fc/power/apply_power_overlay.py \
+            erhai/drivers/soc/power
 
       - name: Stage ephemeral TB378FC vendor firmware
         env:
@@ -104,6 +111,17 @@ jobs:
           gh release download tb322fc-gpu-fw-private --repo "$GITHUB_REPOSITORY" \
             --pattern 'tb378fc-erhai-fw.tar.zst.age' --output "$TMP_AGE" --clobber
           age -d -i "$TMP_KEY" "$TMP_AGE" | zstd -d | tar -C "$FW_DIR" -xf -
+          # Embed TB378FC's verified stock sensor pack as a read-only fallback when ESP FAT mount fails.
+          gh release download tb322fc-gpu-fw-private --repo "$GITHUB_REPOSITORY" \
+            --pattern 'tb378fc-sensors.pack.age' --output "$TMP_AGE" --clobber
+          age -d -i "$TMP_KEY" "$TMP_AGE" > "$FW_DIR/erhai-sensors.pack"
+          python3 "$GITHUB_WORKSPACE/board-repo/drivers/board/tb378fc/sensors/apply_sensors_overlay.py" \
+            "$GITHUB_WORKSPACE/erhai/drivers/soc/sensors/Sm8750Sensors" "$FW_DIR/erhai-sensors.pack"
+          rm -f "$FW_DIR/erhai-sensors.pack"
+          # Use the tested WCN7860 code with the tablet's own board data.
+          for file in amss20.bin phy_ucode20.elf aux_ucode20.elf; do
+            cp "erhai/firmware/vendor/erhai/WCN7860/$file" "$FW_DIR/WCN7860/$file"
+          done
           ls -la "$FW_DIR"
 
       - name: Restore Apple SDK and KDK cache
