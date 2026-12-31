@@ -45,7 +45,7 @@ static EFI_STATUS Transfer(''')
 patch(e,'if (Write && win != NVRAM_WINDOW)', 'if (Write && win != NVRAM_WINDOW && !(TbBackupWindow && win == &mWindows[0] && win->First==14754216 && win->Last==15016359))')
 patch(e,'Win->Media.ReadOnly = Win != NVRAM_WINDOW;', 'Win->Media.ReadOnly = Win != NVRAM_WINDOW && !(TbBackupWindow && Win==&mWindows[0]);')
 dx=ufs/'UfsEspDxe.c'
-hand=(root/'boot/darwin/Handoff.h').read_text()
+hand=(root/'boot/darwin/Handoff.h').read_text().split('#define EMBEDDED_MANAGER_MAGIC',1)[0]+'#endif\n'
 patch(dx,'extern EFI_GUID gSiliciumEntryArgHobGuid;', '''#include <Library/BaseMemoryLib.h>
 #include <Library/MemoryAllocationLib.h>
 #include "UfsGpt.h"
