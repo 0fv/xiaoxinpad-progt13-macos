@@ -64,6 +64,8 @@ def apply(sensors_dir: Path, pack_path: Path) -> None:
 
     cpp = sensors_dir / "Sm8750Sensors.cpp"
     sleep_probes(cpp)
+    from sleep_session import install
+    install(sensors_dir, patch_once)
     patch_once(
         cpp,
         '#include "SensorsText.h"\n',
