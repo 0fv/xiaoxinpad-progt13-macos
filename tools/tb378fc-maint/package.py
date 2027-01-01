@@ -35,7 +35,7 @@ def check_stage(data, stage):
     check(code == raw, 'stage mismatch')
 
 
-with tempfile.TemporaryDirectory(dir=out.parent) as tmp:
+with tempfile.TemporaryDirectory(dir=out) as tmp:
     tmp = Path(tmp)
     check(normal.read_bytes() != ram.read_bytes(), 'RAM and persistent Stage 0 are identical')
     check(uefi.read_bytes() != maint.read_bytes(), 'maintenance firmware not isolated')
