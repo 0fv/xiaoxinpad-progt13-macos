@@ -3,6 +3,10 @@
 // The only LUN4 writes are a boot_a slot attribute and its GPT CRCs.
 // Same backup-first order and rollback as tools/installer/boot_slot.py.
 #define BS4 4096U
+// Lenovo patch4.xml: NUM_DISK_SECTORS-5, CRC32 over 12288 bytes.
+// Both GPTs reserve 4 blocks even with only 96 declared entries.
+// Read all reserved blocks for backup and comparison, CRC only the entries.
+#define RESERVED4 4U
 #define BOOT_FIRST 113318U
 #define BOOT_COUNT 24576U
 #define BOOT_SIZE (BS4 * BOOT_COUNT)
@@ -24,7 +28,7 @@ STATIC BOOLEAN Valid4(Gpt4 *g, UINTN back)
     if (CompareMem(p,"EFI PART",8) || Get32(p+8)!=0x10000 || Get32(p+12)!=92 ||
         Get32(p+20) || Get64(p+24)!=(back?Last4:1) || Get64(p+32)!=(back?1:Last4) ||
         Get64(p+72)!=(back?Last4-Blocks4:2) || Get32(p+84)!=128 ||
-        Get32(p+80)==0 || Get32(p+80)>512 || (Get32(p+80)+31)/32!=Blocks4 ||
+        (Get32(p+80)!=96 && Get32(p+80)!=128) || Blocks4!=RESERVED4 ||
         Get64(p+40)<2+Blocks4 || Get64(p+48)>=Last4-Blocks4) return FALSE;
     UINT32 crc=Get32(p+16);
     Put32(p+16,0);
@@ -42,8 +46,8 @@ STATIC BOOLEAN Read4(Gpt4 *g, UINTN back)
     if (!Io4(FALSE,back?Last4:1,1,g->header)) return FALSE;
     if (!back && !Blocks4) {
         UINT32 n=Get32(g->header+80);
-        if (!n || n>512) return FALSE;
-        Blocks4=(n+31)/32;
+        if (n!=96 && n!=128) return FALSE;
+        Blocks4=RESERVED4;
     }
     return Io4(FALSE,back?Last4-Blocks4:2,(UINT16)Blocks4,g->entries) && Valid4(g,back);
 }
@@ -63,7 +67,8 @@ STATIC BOOLEAN Commit4(Gpt4 *g, UINTN back)
 
 STATIC UINT32 Plan4(VOID)
 {
-    REQUIRE4(Read4(&Before4[0],0) && Read4(&Before4[1],1));
+    REQUIRE4(Read4(&Before4[0],0));
+    REQUIRE4(Read4(&Before4[1],1));
     UINT8 *p=Before4[0].header, *q=Before4[1].header;
     REQUIRE4(!CompareMem(p+40,q+40,32) && !CompareMem(p+80,q+80,12));
     REQUIRE4(!CompareMem(Before4[0].entries,Before4[1].entries,Blocks4*BS4));
