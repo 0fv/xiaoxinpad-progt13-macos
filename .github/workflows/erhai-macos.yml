@@ -106,6 +106,10 @@ jobs:
           # Apply TB378FC power overlay (QTI/Lenovo autonomous charging + HQ47 input telemetry).
           python3 board-repo/drivers/board/tb378fc/power/apply_power_overlay.py \
             erhai/drivers/soc/power
+          python3 board-repo/drivers/board/tb378fc/power/apply_sleepstate.py erhai/drivers/soc
+
+      - name: Check TB378FC ADSP sleepstate and resume
+        run: python3 board-repo/drivers/board/tb378fc/power/tests/sleepstate.py erhai
 
       - name: Check TB378FC firmware charge protection and read-only telemetry
         run: python3 board-repo/drivers/board/tb378fc/power/tests/check.py erhai
@@ -286,6 +290,12 @@ jobs:
               --boot-manager /mnt/erhai-build/UniXNU.efi \
               -o /mnt/erhai-out/tb378fc-erhai-desktop-ram.img
             cp /mnt/erhai-build/BOOT.BIN /mnt/erhai-out/BOOT.BIN
+            for image in /mnt/erhai-out/{BOOT.BIN,tb378fc-erhai-desktop-ram.img}; do
+              for marker in 'TBsleep init entry=' 'TBsleep %s value=' 'sleepstate_see' 'tb378-sleepstate'; do
+                LC_ALL=C grep -aFq "$marker" "$image" || { echo "Missing $marker in $image"; exit 1; }
+              done
+              echo "Verified TB378FC sleepstate markers in $image"
+            done
             cp /mnt/erhai-build/boot-esp-persistent.img /mnt/erhai-out/boot-esp-persistent.img
             cp /mnt/erhai-build/UniXNU.efi /mnt/erhai-out/UniXNU.efi
             if [ "${{ inputs.export_disk || 'true' }}" = "true" ]; then
