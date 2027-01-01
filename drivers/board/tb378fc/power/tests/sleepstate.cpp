@@ -64,8 +64,23 @@ int main() {
     transition(false);
     assert(waited==175 && events==1);
     unsigned before=reannounce;
-    observe(kFatal,false); observe(kReady,true);
+    assert(!observe(kFatal,false));
+    uint32_t state=0, delta=0;
+    qcom_smp2p_update(&peer,slave,kReady,kReady);
+    in[4] |= QCOM_SMP2P_FLAG_RESTART_DONE;
+    service(&state,&delta);
+    assert(state==kReady && delta==kReady && (out[4]&QCOM_SMP2P_FLAG_RESTART_ACK));
     assert(reannounce==before+1 && qcom_smp2p_in_value(&peer,index)==0x44);
+    service(&state,&delta);
+    assert(!delta && reannounce==before+1);
+    in[4] &= ~QCOM_SMP2P_FLAG_RESTART_DONE;
+    service(&state,&delta);
+    assert(!(out[4]&QCOM_SMP2P_FLAG_RESTART_ACK) && reannounce==before+2);
+    qcom_smp2p_update(&peer,slave,kReady,0);
+    service(&state,&delta);
+    qcom_smp2p_update(&peer,slave,kReady,kReady);
+    service(&state,&delta);
+    assert(reannounce==before+3 && qcom_smp2p_in_value(&peer,index)==0x44);
     transition(true);
     qcom_smp2p_update(&peer,see,1,0);
     observe(kReady,false);
@@ -73,7 +88,7 @@ int main() {
     assert(waited==175 && events==2);
     in[0]=0;
     observe(kReady,true);
-    assert(reannounce==before+1);
+    assert(reannounce==before+3);
     for(unsigned i=2;i<QCOM_SMP2P_MAX_ENTRIES;++i)
         assert(qcom_smp2p_add_entry(&gP2p,"test")==int(i));
     assert(prepare()==-1 && qcom_smp2p_in_value(&peer,stop)==4);

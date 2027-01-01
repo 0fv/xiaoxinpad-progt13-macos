@@ -20,27 +20,26 @@ static int prepare() {
 }
 static void publish(int index) {
     if (index < 0) return;
+    wasReady = true; // initial publication follows the successful ready handshake
     __atomic_store_n(&entry,index,__ATOMIC_RELEASE);
     say("TBsleep init entry=%d awake=%#x",index,awakeBit);
 }
 
 // Only the DSP worker inspects inbound SMEM. Do not negotiate a second
 // time or consume slave-kernel's change flags.
-static void observe(uint32_t slave, bool restarted) {
+static bool observe(uint32_t slave, bool restarted) {
     if (__atomic_load_n(&entry,__ATOMIC_ACQUIRE) < 0 ||
-        qcom_smp2p_check_in(gP2p.in,0,kRemotePid)) return;
-    if (restarted || (slave & kFatal)) seen = false;
-    if ((slave & kReady) && !(slave & kFatal)) {
-        // Our outbound item survives a peer restart. Reannounce its
-        // current level without overwriting a concurrent sleep transition.
-        if (restarted || !wasReady) kickSmp2p();
-        wasReady = true;
-    } else {
+        qcom_smp2p_check_in(gP2p.in,0,kRemotePid)) return false;
+    if (!(slave & kReady) || (slave & kFatal)) {
+        seen = false;
         wasReady = false;
-        return;
+        return false;
     }
+    const bool reannounce = restarted || !wasReady;
+    if (reannounce) seen = false;
+    wasReady = true;
     const int i = qcom_smp2p_find_in(&gP2p,"sleepstate_see");
-    if (i < 0) { seen = false; return; }
+    if (i < 0) { seen = false; return reannounce; }
     const uint32_t value = qcom_smp2p_in_value(&gP2p,i);
     if (!seen) say("TBsleep SEE initial=%#x",value);
     else if ((value ^ previous) & 1u) {
@@ -50,6 +49,15 @@ static void observe(uint32_t slave, bool restarted) {
     }
     previous = value;
     seen = true;
+    return reannounce;
+}
+
+// A restart ACK and restoring the current AP level share one doorbell.
+static void service(uint32_t *value, uint32_t *changed) {
+    const auto oldAck = gP2p.ssr_acked;
+    const int ring = qcom_smp2p_service(&gP2p,"slave-kernel",value,changed);
+    const bool recovered = observe(*value,oldAck != gP2p.ssr_acked);
+    if (ring || recovered) kickSmp2p();
 }
 
 // Serialized platform actions are the sole writer after publication.

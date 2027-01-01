@@ -18,9 +18,7 @@ def install(soc):
     patch_once(core, anchor, anchor + """
     tb378sleep::publish(sleepIndex);""", "publish after ready")
     anchor = '    if (qcom_smp2p_service(&gP2p, "slave-kernel", &value, &changed)) kickSmp2p();'
-    patch_once(core, anchor, """    const auto previousAck = gP2p.ssr_acked;
-""" + anchor + """
-    tb378sleep::observe(value,previousAck != gP2p.ssr_acked);""", "SEE wake")
+    patch_once(core, anchor, "    tb378sleep::service(&value,&changed);", "SEE wake")
     anchor = 'extern "C" void sm8750_adsp_wake_drain(void) {'
     patch_once(core, anchor, """extern "C" void tb378_sleep_config(bool actions) {
     uint32_t enabled = 1;
