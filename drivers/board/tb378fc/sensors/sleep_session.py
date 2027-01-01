@@ -29,13 +29,15 @@ def install(root, patch):
     before(core, "        uint32_t ms = 1000;", """        if (!timeout_ms && __atomic_load_n(&c->tb_state, __ATOMIC_ACQUIRE) == TbRequest &&
             tb_release_listener(c, ctx, seen)) return InvokeLink;
 """)
-    before(cpp, "static uint32_t tbProbe;", "static bool tbSession;\n")
-    before(cpp, "  tbProbe = (gArgs.level", """  tbSession = gArgs.level == 7;
-  if (tbSession) gArgs.level = 4;
+    before(cpp, "static uint32_t tbProbe;", "static bool tbSession, tbSns;\n")
+    before(cpp, "  tbProbe = (gArgs.level", """  tbSession = gArgs.level == 7 || gArgs.level == 9;
+  tbSns = gArgs.level == 8 || gArgs.level == 9;
+  if (tbSession || tbSns) gArgs.level = 4;
 """)
     patch(cpp, "gArgs.rpcPa, SSR_ARENA_BYTES, gBounce", "gArgs.rpcPa, SSR_ARENA_BYTES - (tbSession ? 4096u : 0u), gBounce",
           "reserve last page from apps_mem")
-    before(cpp, "  ssr_core_init(gCore,", """  if (tbSession) note("TB378FC sleep session enabled (mode 7)");
+    before(cpp, "  ssr_core_init(gCore,", """  if (tbSession) note("TB378FC sleep session enabled (mode %u)", tbSns ? 9u : 7u);
+  if (tbSns) note("TB378FC SNS sleep enabled (mode %u)", tbSession ? 9u : 8u);
 """)
     before(cpp, "  static uint32_t engineAsleep;", """  static bool requested;
 """)
@@ -46,9 +48,42 @@ def install(root, patch):
       __atomic_store_n(&gCore->tb_state, TbActive, __ATOMIC_RELEASE);
     else if (phase != TbActive) return 250; // no stream enable until the listener is back
   }
+  if (tbSns && !asleep && gPort < 0 && state == SG_RUN && t >= reopenAt) {
+    gPort = sm8750_qrtr_open(PS_QMI_SNS, SM8750_QRTR_ANY, &kSnsClient, const_cast<uint32_t *>(&kSources[0]));
+    note("TB378FC SNS wake list=%d", gPort);
+    if (gPort < 0) reopenAt = t + 5000;
+  }
 """)
-    before(cpp, '    note("streams: ready for the sleep', """    if (tbSession) {
-      if (!requested && idle && sc_settled(gClient) && state == SG_RUN) {
+    before(root / "SensorsStream.h", "void ss_force_off(SsEngine *e);",
+           "void ss_close_clients(SsEngine *e);\n")
+    before(root / "SensorsStream.c", "void ss_force_off(SsEngine *e)", """void ss_close_clients(SsEngine *e)
+{
+    for (int i = 0; i < SS_STREAMS; ++i) {
+        if (!e->ch[i].open) continue;
+        close_port(e, i);
+        restart(e, i, now(e));
+    }
+}
+
+""")
+    # Only the main sensor thread owns the list, streams and receive ring tail.
+    before(cpp, '    note("streams: ready for the sleep', """    const bool listReady = sc_settled(gClient);
+    if (tbSns && (gPort >= 0 || gStreamPort[SS_LIGHT] >= 0 || gStreamPort[SS_ACCEL] >= 0)) {
+      const int listPort = gPort;
+      ss_close_clients(gEngine);
+      if (gPort >= 0) sm8750_qrtr_close(gPort);
+      gPort = -1;
+      sc_service(gClient, 0, gSns.generation);
+      gSns = Sm8750QrtrServer{};
+      ss_from_list(gEngine, gClient);
+      // The three old clients are closed. Discard queued events before rediscovery.
+      const uint32_t head = __atomic_load_n(&gRing->head, __ATOMIC_ACQUIRE);
+      __atomic_store_n(&gRing->tail, head, __ATOMIC_RELEASE);
+      note("TB378FC SNS sleep closed list=%d light=%d accel=%d", listPort,
+           gStreamPort[SS_LIGHT], gStreamPort[SS_ACCEL]);
+    }
+    if (tbSession) {
+      if (!requested && idle && listReady && state == SG_RUN) {
         requested = true;
         uint32_t expected = TbActive;
         if (__atomic_compare_exchange_n(&gCore->tb_state, &expected, TbRequest, false,
