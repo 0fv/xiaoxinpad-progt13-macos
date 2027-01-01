@@ -66,6 +66,8 @@ def apply(sensors_dir: Path, pack_path: Path) -> None:
     sleep_probes(cpp)
     from sleep_session import install
     install(sensors_dir, patch_once)
+    import sleep_votes
+    sleep_votes.install(sensors_dir, patch_once)
     patch_once(
         cpp,
         '#include "SensorsText.h"\n',
