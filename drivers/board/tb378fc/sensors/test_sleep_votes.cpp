@@ -30,10 +30,25 @@ static Sm8750AdspChannel *sm8750_adsp_channel(const char *name,unsigned size,uns
     assert(!strcmp(name,"sleepmonglink-apps-adsp") && size>=2352 && count && !initiator);
     cb=c;return &channelStub;
 }
-static unsigned calls,clockMs;
+static unsigned calls,clockMs,probes;
 static uint32_t packet[588];
 static int sm8750_adsp_send(Sm8750AdspChannel *,const void *p,unsigned n) {
     const uint32_t expected[4]={16,2,2,1};
+    if (n==16 && static_cast<const uint8_t*>(p)[8]==3) {
+        const uint32_t harmless[4]={16,2,3,1};
+        assert(!memcmp(harmless,p,16));
+        ++probes;
+        uint32_t reply[22]={88,2,6,0};
+        auto raw=reinterpret_cast<uint8_t*>(reply);
+        memcpy(raw+16,"client_a",9);
+        reply[21]=0x37;
+        for(unsigned i=0;i<88;++i) cb->receive(nullptr,raw,i);
+        reply[0]=89;cb->receive(nullptr,raw,88);
+        reply[0]=88;cb->receive(nullptr,raw,88);
+        memset(raw+16,'z',67);
+        cb->receive(nullptr,raw,88);
+        return 0;
+    }
     assert(n==16 && !memcmp(expected,p,n));
     if (++calls == 1) cb->receive(nullptr,reinterpret_cast<uint8_t*>(packet),sizeof packet);
     return 0;
@@ -66,6 +81,15 @@ int main() {
     tb378_votes_snapshot("deadline");
     cb->receive(nullptr,bytes,sizeof packet);
     tb378_votes_snapshot("late");
-    assert(calls==2 && clockMs==110);
-    puts("PASS read-only request, SMEM, bounds, timeout and late reply isolation");
+    assert(calls==2 && clockMs==230 && probes==1 && tbvotes::reports==2);
+    assert(logText.find("uSleep client=client_a request=0x37")!=std::string::npos);
+    assert(logText.find("entry LPI window reports=2")!=std::string::npos);
+    packet[2]=1;packet[1]=1;
+    cb->receive(nullptr,bytes,sizeof packet);
+    tbvotes::diagnose("old");
+    packet[1]=2;cb->receive(nullptr,bytes,sizeof packet);
+    packet[2]=5;cb->receive(nullptr,bytes,sizeof packet);
+    tbvotes::diagnose("halt");
+    assert(probes==1 && tbvotes::halted);
+    puts("PASS DSPPM, bounded LPI diagnostic, disabled panic/SSR, NPA replies, version and timeout guards");
 }
