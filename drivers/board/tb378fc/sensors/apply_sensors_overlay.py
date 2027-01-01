@@ -19,6 +19,31 @@ def patch_once(path: Path, old: str, new: str, label: str) -> None:
     path.write_text(text.replace(old, new, 1))
 
 
+def sleep_probes(cpp: Path) -> None:
+    """RAM-only diagnostics. Reuse level 2's guard, arena and pack validation."""
+    patch_once(cpp, "Args gArgs;\n", """Args gArgs;
+static uint32_t tbProbe;
+""", "probe selector")
+    patch_once(cpp, '  if (gArgs.level > 4) gArgs.level = 4;', """  // TB378FC: 5 = arena only, 6 = arena and stream mappings. Neither attaches.
+  tbProbe = (gArgs.level == 5 || gArgs.level == 6) ? gArgs.level : 0;
+  if (tbProbe) gArgs.level = 2;
+  if (gArgs.level > 4) gArgs.level = 4;""", "select pre-attach diagnostics")
+    # PhasePack yields to runRpc before PhaseAttach. Never stop between
+    # attach and listener init, even on a later channel generation.
+    anchor = "    const uint32_t attaches = gCore->status.attaches;"
+    patch_once(cpp, anchor, """    if (tbProbe && gCore->pack_done && !gCore->attached) {
+      if (gCore->status.attaches || gCore->status.stage != SsrStPack) {
+        note("TB378FC probe invalid: unexpected RPC stage");
+        return;
+      }
+      const int rc = tbProbe == 6 ? opPrepare(nullptr) : 0;
+      note("TB378FC pre-attach probe=%u prepare=%d attaches=%u calls=%u", tbProbe, rc,
+           gCore->status.attaches, gCore->status.calls);
+      return;
+    }
+""" + anchor, "stop before DSP attach")
+
+
 def apply(sensors_dir: Path, pack_path: Path) -> None:
     blob = pack_path.read_bytes()
     digest = hashlib.sha256(blob).hexdigest()
@@ -38,6 +63,7 @@ def apply(sensors_dir: Path, pack_path: Path) -> None:
     (sensors_dir / "Tb378fcEmbeddedPack.h").write_text("\n".join(lines) + "\n")
 
     cpp = sensors_dir / "Sm8750Sensors.cpp"
+    sleep_probes(cpp)
     patch_once(
         cpp,
         '#include "SensorsText.h"\n',
