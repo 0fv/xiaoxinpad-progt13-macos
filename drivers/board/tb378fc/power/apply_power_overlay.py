@@ -63,8 +63,31 @@ def apply(power_dir: Path) -> None:
     patch_once(
         power_dir / "ChargeModel.h",
         "if (online && !session) supervise(f, now);",
-        "if (false && online && !session) supervise(f, now);",
+        "// Lenovo firmware owns cell supervision, including the safety timer.",
         "ChargeModel skip supervise",
+    )
+
+    # Do not lengthen even the unused upstream watchdog when fixing design capacity.
+    # This cap preserves the old fallback, not a measured Lenovo timeout.
+    patch_once(
+        power_dir / "ChargeCell.h",
+        "uint64_t(kCell.capacityMah / 250 * 3600) * 1000",
+        "uint64_t((kCell.capacityMah / 250 < 40 ? kCell.capacityMah / 250 : 40) * 3600) * 1000",
+        "bound unused OPLUS watchdog",
+    )
+
+    # Expose existing GET results only. Units for 10/11 are not assumed.
+    anchor = '            adapterNumber(batteryData, "DesignCapacity", (uint32_t)p.designMah);'
+    patch_once(
+        power_dir / "PowerSource.cpp", anchor,
+        anchor + """
+            if (pagani_bm_has(&b, PbmHealth) && v[PbmHealth] >= 0)
+                adapterNumber(batteryData, "LenovoHealthRaw", (uint32_t)v[PbmHealth]);
+            if (pagani_bm_has(&b, PbmChargeLimit) && v[PbmChargeLimit] >= 0)
+                adapterNumber(batteryData, "LenovoChargeLimitRaw", (uint32_t)v[PbmChargeLimit]);
+            if (pagani_bm_has(&b, PbmChargeLimitMax) && v[PbmChargeLimitMax] >= 0)
+                adapterNumber(batteryData, "LenovoChargeLimitMaxRaw", (uint32_t)v[PbmChargeLimitMax]);""",
+        "Lenovo firmware protection telemetry",
     )
 
     # 5. ErhaiPower.cpp: skip unsupported OPLUS ERHAI_READ_PDOS fallback
@@ -73,6 +96,17 @@ def apply(power_dir: Path) -> None:
         "bool verify = c.stage == Sm8750ContractVerify && !c.wire && !c.in_flight && !(c.features & 16u);",
         "bool verify = false;",
         "ErhaiPower disable ERHAI_READ_PDOS",
+    )
+
+    # A stale OPLUS holding/pump flag cannot override a Lenovo firmware stop.
+    patch_once(
+        power_dir / "PowerSourceMap.h",
+        """    p.charging = p.online && !p.full && view.enabled && !view.limitHeld && (view.holding ||
+        (-int64_t(v[PbmCurrent]) > 0 && (view.supervised || view.pump || v[PbmStatus] == 1)));""",
+        """    p.charging = p.online && !p.full && view.enabled && !view.limitHeld &&
+        pagani_bm_has(&b, PbmStatus) && v[PbmStatus] == 1 &&
+        pagani_bm_has(&b, PbmCurrent) && v[PbmCurrent] < 0;""",
+        "firmware status and net current govern charging indication",
     )
 
     # 6. PowerSourceMap.h: prefer Lenovo HQ47 total input current (mA) when valid

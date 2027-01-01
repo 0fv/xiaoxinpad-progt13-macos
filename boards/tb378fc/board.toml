@@ -347,9 +347,21 @@ otg_boost_ma = 1250
 glink_channel = "PMIC_RTR_ADSP_APPS"
 ucsi_connector = 1
 
+# QTI/Lenovo ADSP owns charging. "oplus" selects the shared property offsets only.
+# Stock dtbo_60 fragment@31, qcom,thermal-mitigation. Preserve both 8 A steps.
+# Reference only: no temperature breakpoints or authority to issue AP votes.
+[power.lenovo]
+thermal_mitigation_ua = [
+    11800000, 10500000, 10000000, 9500000, 9000000,
+    8500000, 8000000, 8000000, 6000000, 4000000,
+    3000000, 2500000, 2000000, 1500000, 1000000,
+]
+
 [power.cell]
 series = 1
-capacity_mah = 10200
+capacity_mah = 12000 # Lenovo BATT_CHG_FULL_DESIGN = 12000000 uAh
+# The remaining cell and wired tables satisfy the upstream model schema only.
+# Never run OPLUS supervision or send these limits to the Lenovo firmware.
 temp_bounds = [-100, 0, 50, 120, 160, 350, 450, 530]
 fv_mv = [4450, 4450, 4450, 4450, 4450, 4450, 4420, 4130, 4130]
 full_mv = [4400, 4400, 4400, 4400, 4400, 4400, 4370, 4080, 4080]
