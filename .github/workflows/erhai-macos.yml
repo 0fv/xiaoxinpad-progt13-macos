@@ -255,7 +255,7 @@ jobs:
             overlay=$(git -C ../board-repo ls-tree -r HEAD |
               grep -Ev '[[:space:]](\.github/|drivers/board/tb378fc/power/(npa_monitor\.inc$|tests/))' |
               sha256sum | cut -c1-64)
-            test "$overlay" = f29ef1b18ceb69477cce2f39fa82ea148d89e2ffc20d3a33cec92fbf6f391e37 || {
+            test "$overlay" = 50c66af8ddcca6b04ac3410d7602e8e4af6def6cbe13f036f96acbd5854cbd7e || {
                 echo "::error::Overlay differs from NPA baseline. Use desktop."
                 exit 1
               }
@@ -265,6 +265,9 @@ jobs:
             probe='TBnpa control register='
             if [ "$TARGET" = standby-kc ]; then
               probe='TBstandby pair seq='
+              LC_ALL=C grep -aFq 'TBstandby avg seq=' "$kc"
+              LC_ALL=C grep -aFq 'TBstandby CCD v6 read' "$kc"
+              LC_ALL=C grep -aFq 'TBstandby AMD read' "$kc"
               LC_ALL=C grep -aFq 'TBstandby AONT read' "$kc"
               if LC_ALL=C grep -aFq 'TBnpa control register=' "$kc"; then exit 1; fi
             fi

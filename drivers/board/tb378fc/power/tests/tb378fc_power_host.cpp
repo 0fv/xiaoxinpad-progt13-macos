@@ -64,11 +64,20 @@ static void testRefreshAndHq47()
 
         int32_t val = 0;
         if (op == PBM_OP_LENOVO_HQ_GET && prop == 47) val = 5888;
+#ifdef TB_TEST_AVERAGES
+        if (op == PBM_OP_BATTERY_GET && prop == 27) val = -456700;
+        if (op == PBM_OP_BATTERY_GET && prop == 23) val = 1740000;
+#endif
         buildReply(resp, op, prop, val, 0);
         const int r = erhai_battery_receive(&b, resp, PBM_REQUEST_BYTES);
         assert(r == PbmAnswer || r == PbmCycleDone);
     }
 
+#ifdef TB_TEST_AVERAGES
+    assert(pagani_bm_has(&b, PbmLenovoAvgCurrent) && b.value[PbmLenovoAvgCurrent] == -456700);
+    assert(pagani_bm_has(&b, PbmLenovoAvgPower) && b.value[PbmLenovoAvgPower] == 1740000);
+    puts("PASS: Lenovo average GETs 27 and 23 preserve signed responses");
+#endif
     assert(sawHq47);
     assert(pagani_bm_has(&b, PbmLenovoIbusTotal));
     assert(b.value[PbmLenovoIbusTotal] == 5888);

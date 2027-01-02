@@ -29,6 +29,8 @@ with tempfile.TemporaryDirectory() as tmp:
     sp.run([sys.executable, power / 'compile.py', '--header', board, out / 'ErhaiPowerBoard.h'], check=True)
     flags = ['-Wall', '-Wextra', '-Werror', '-I.', '-Iprotocol', '-ISm8750Power', '-Itests/power-source', '-I..']
     sp.run(['clang', '-std=c11', *flags, '-c', 'protocol/BatteryBattmgr.c', '-o', '../bm.o'], cwd=power, check=True)
+    if 'PbmLenovoAvgCurrent' in (power/'protocol/BatteryBattmgr.h').read_text():
+        flags.append('-DTB_TEST_AVERAGES')
     for name in ('tb378fc_power_host.cpp', 'protection.cpp'):
         sp.run(['clang++', '-std=c++17', *flags, tests / name, '../bm.o', '-o', '../test'], cwd=power, check=True)
         sp.run([out / 'test'], check=True)
