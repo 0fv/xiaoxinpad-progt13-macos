@@ -112,6 +112,7 @@ jobs:
           p=board-repo/drivers/board/tb378fc/power
           d=erhai/drivers/soc/power/Sm8750Power
           if [ "${{ inputs.target }}" = standby-kc ]; then
+            python3 board-repo/drivers/board/tb378fc/sensors/test_disable.py erhai
             python3 "$p/apply_standby.py" erhai/drivers/soc
             clang++ -std=c++17 -Wall -Wextra -Werror "$p/tests/standby.cpp" -o /tmp/test-standby
             /tmp/test-standby
@@ -265,6 +266,7 @@ jobs:
             probe='TBnpa control register='
             if [ "$TARGET" = standby-kc ]; then
               probe='TBstandby pair seq='
+              LC_ALL=C grep -aFq 'TBstream idle=' "$kc"
               LC_ALL=C grep -aFq 'TBstandby avg seq=' "$kc"
               LC_ALL=C grep -aFq 'TBstandby CCD v6 read' "$kc"
               LC_ALL=C grep -aFq 'TBstandby AMD read' "$kc"

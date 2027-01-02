@@ -19,12 +19,71 @@ def patch_once(path: Path, old: str, new: str, label: str) -> None:
     path.write_text(text.replace(old, new, 1))
 
 
+def patch_disable(sensors_dir: Path) -> None:
+    anchor = "static void response(SsEngine *e, int i, const SscQmi *m, uint64_t at)"
+    patch_once(
+        sensors_dir / "SensorsStream.c",
+        anchor,
+        """/* ssc_qmi_tlv cannot distinguish absence from a truncated TLV.
+ * Require one result and tolerate absent, but not partial, optional fields. */
+static int tb_stream_reply_complete(const SscQmi *m)
+{
+    unsigned seen = 0;
+    for (uint32_t at = 0; at < m->length;) {
+        if (m->length - at < 3) return 0;
+        const uint8_t *p = m->tlvs + at;
+        const uint32_t n = p[1] | ((uint32_t)p[2] << 8);
+        if (n > m->length - at - 3) return 0;
+        unsigned bit = p[0] == 2 ? 1 : p[0] == 0x10 ? 2 : p[0] == 0x11 ? 4 : 0;
+        if ((seen & bit) || (bit && n < (bit == 2 ? 8u : 4u))) return 0;
+        seen |= bit;
+        at += 3 + n;
+    }
+    return (seen & 1u) != 0;
+}
+
+""" + anchor,
+        "validate sensor stream response fields",
+    )
+    patch_once(
+        sensors_dir / "SensorsStream.c",
+        "    const int bad = ssc_qmi_response(m, &r);\n    const int ok = !bad && ssc_response_ok(&r);",
+        """    const int bad = !tb_stream_reply_complete(m) || ssc_qmi_response(m, &r);
+    /* No QMI result: the remote may have applied the request. Keep its
+     * transaction outstanding for a valid reply or the existing timeout.
+     * A concurrent suspend can still close the port at its own deadline. */
+    if (bad) {ch->malformed++; return;}
+    const int ok = ssc_response_ok(&r);""",
+        "do not treat a missing result as a rejected enable",
+    )
+    patch_once(
+        sensors_dir / "SensorsStream.c",
+        "    pas_response(s, ok, at);\n    result(e, ok);",
+        """    pas_response(s, ok, at);
+    /* TB378FC: a failed disable leaves remote state unknown. Keep retry
+     * backoff and let the sleep deadline close this client's port. */
+    if (action == PAS_ACT_DISABLE && !ok) s->dirty = 1;
+    result(e, ok);""",
+        "preserve unknown state on a rejected disable",
+    )
+
+
 def apply(sensors_dir: Path, pack_path: Path) -> None:
     blob = pack_path.read_bytes()
     digest = hashlib.sha256(blob).hexdigest()
     if len(blob) != EXPECTED_SIZE or digest != EXPECTED_SHA256:
         raise ValueError(f"Unexpected sensor pack: size={len(blob)} sha256={digest}")
 
+    patch_disable(sensors_dir)
+    # The Lenovo registry reads json.lst on vendor. Check both layouts for
+    # the ESP and embedded pack diagnostics, leaving file lookup unchanged.
+    patch_once(
+        sensors_dir / "SensorsLoad.c",
+        '    if (ssp_find(pack, "/odm/etc/sensor/config/json_list") >= 0) bits |= SL_HAS_JSON_LIST;',
+        '    if (ssp_find(pack, "/vendor/etc/sensors/config/json.lst") >= 0 ||\n'
+        '        ssp_find(pack, "/odm/etc/sensor/config/json_list") >= 0) bits |= SL_HAS_JSON_LIST;',
+        "recognize Lenovo sensor configuration list",
+    )
     lines = [
         "// SPDX-License-Identifier: LicenseRef-Lenovo-TB378FC-Stock",
         "// Generated ephemerally during CI from TB378_ZUXOS_2.0.10.360 stock sensor config.",

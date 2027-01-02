@@ -7,6 +7,18 @@ from apply_power_overlay import patch_once
 def apply(soc):
     power=soc/'power/ErhaiPower.cpp'
     rpc=soc/'sensors/Sm8750Sensors/SensorsRpc.c'
+    # Sample on the stream owner's thread before the deadline fallback
+    # clears state. No timers or sensor requests during suspend.
+    close='    if (!idle) ss_force_off(gEngine);'
+    patch_once(rpc.with_name('Sm8750Sensors.cpp'), close, """    for (int i = 0; i < SS_STREAMS; ++i) {
+      const SsChannel &ch = gEngine->ch[i];
+      const PasStream &s = i == SS_LIGHT ? gEngine->light.stream : gEngine->accel;
+      note("TBstream idle=%u ch=%d open=%u up=%u off=%u dirty=%u pending=%u req=%u ok=%u refused=%u bad=%u timeout=%u closed=%u",
+           unsigned(idle), i, unsigned(ch.open), unsigned(ch.up), unsigned(s.state == PAS_OFF),
+           unsigned(s.dirty), unsigned(s.outstanding), ch.requests, ch.responses,
+           ch.refused_hub + ch.refused_port, ch.malformed, ch.timeouts, ch.closes);
+    }
+""" + close, 'stream shutdown counters')
     # Only add reads in the standby diagnostic target, after USB state.
     proto=soc/'power/protocol'
     key='    PbmProbe12, PbmProbe13,'
