@@ -21,6 +21,12 @@ constexpr uint16_t kAw88480ChipId   = 0x2418u;
 constexpr uint8_t  kAwRegId         = 0x00u;
 constexpr uint8_t  kAwRegSysctrl    = 0x04u;
 constexpr uint8_t  kAwRegVolume     = 0x05u;
+// PID 2418, ZUXOS 2.0.10.360 profile 0. Only restore the documented
+// single-bit fields from 0x1910 and 0x0891, preserving all adjacent bits.
+constexpr uint8_t kAwRegLpc = 0x3a;
+constexpr uint16_t kLpc = 0x0100;
+constexpr uint8_t kAwRegNoiseGate = 0x52;
+constexpr uint16_t kNoiseGate = 0x0001;
 // AW88480 profile 0 (TB378FC aw882xx_acf.bin), inverted BCLK for AudioReach.
 // AMPPD and PWDN are active high. Keep both mutes set during transitions.
 constexpr uint16_t kPlaying = 0x9050;
@@ -120,6 +126,18 @@ bool writeReg16(uint8_t addr, uint8_t reg, uint16_t val) {
     return gI2c.write(addr, tx, 3) == sm8750i2c::I2c::ok;
 }
 
+// Called only during a muted start. A failed read must never become a zero write.
+bool setField(uint8_t addr, uint8_t reg, uint16_t mask, bool enabled) {
+    uint16_t before = 0;
+    if (!readReg16(addr, reg, before)) return false;
+    const uint16_t bits = enabled ? mask : 0;
+    if ((before & mask) == bits) return true;
+    const uint16_t target = uint16_t((before & ~mask) | bits);
+    uint16_t after = 0;
+    return writeReg16(addr, reg, target) && readReg16(addr, reg, after) &&
+           (after & mask) == bits;
+}
+
 }  // namespace
 
 bool ampsProbe() {
@@ -197,15 +215,28 @@ int ampsOn(void *) {
             !writeReg16(addr, 6, 0x25e8) ||
             !writeReg16(addr, 7, uint16_t(0xd000u | (amp.slot * 0x111u))) ||
             !writeReg16(addr, 8, 0x24c0) ||
+            // Keep LPC off through PLL acquisition, as in aw882xx_device_start.
+            !setField(addr, kAwRegLpc, kLpc, false) ||
+            !setField(addr, kAwRegNoiseGate, kNoiseGate, true) ||
             !writeReg16(addr, kAwRegSysctrl, kMuted | 2) ||
             !lockPll(addr) ||
             !writeReg16(addr, kAwRegSysctrl, kMuted) ||
-            !clockReady(addr)) goto failure;
+            !clockReady(addr) ||
+            !setField(addr, kAwRegLpc, kLpc, true)) goto failure;
+    }
+    // Confirm all four slot assignments while muted.
+    for (const auto &amp : kAmps) {
+        uint16_t slot = 0;
+        if (!readReg16(amp.addr, 7, slot) || slot != (0xd000u | (amp.slot * 0x111u))) {
+            IOLog("TB378FC: AW88480 slot check failed at 0x%x\n", unsigned(amp.addr));
+            goto failure;
+        }
     }
     for (const auto &amp : kAmps) {
         if (!writeReg16(amp.addr, kAwRegSysctrl, kPlaying)) goto failure;
     }
     finishBurst();
+    IOLog("TB378FC: AW88480 quad slot check passed, LPC and gate active\n");
     return 0;
 failure:
     ampsOff(nullptr);
