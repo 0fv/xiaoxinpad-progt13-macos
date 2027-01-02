@@ -13,8 +13,12 @@ int qcom_qrtr_send_data(QcomQrtr *q,uint32_t from,uint32_t node,uint32_t port,co
     if (refuse) return -1;
     ++writes;
     if (from==3) {
+        if (p[0]==33) {
+            assert(port==70 && n==26 && p[4]==18 && p[8]==1 && p[12]==2);
+            assert(!memcmp(p+16,"adsp/root",10));op=33;return 0;
+        }
         assert(port==70 && n==15 && p[0]==8 && p[12]==0x51);
-        op=8;
+        op=p[13]==0xa0?128:8;
     } else {
         assert(from==5 && port==71 && p[0]==0x4b && p[1]==77 && p[3]==5);
         op=p[2];
@@ -76,5 +80,19 @@ int main(void) {
     hdlc[4]^=1;tbFrames(5,hdlc,sizeof hdlc);assert(tb.token==42);
     tbReset();tb.pending=tbVersion;version[4]=2;
     tbFrames(5,version,12);assert(tb.stopped && !tb.verified);
+    refuse=0;tbReset();frames[13]=0xa0;
+    tbReceive(NULL,&q,3,5,70,frames,sizeof frames);tbStep(&q);
+    assert(op==128 && tb.offerId);ms+=12500;tbStep(&q);assert(!tb.pending);
+    uint8_t id[26]={33,0,0,0,18,0,0,0,1};
+    memcpy(id+16,"adsp/root",10);
+    tbReceive(NULL,&q,3,5,70,id,sizeof id);tbStep(&q);
+    assert(tb.root==2 && tb.ids==1 && tb.pending==tbVersion);
+    tbReceive(NULL,&q,3,5,70,id,sizeof id);tbStep(&q);assert(tb.ids==1 && op==33);
+    tbReceive(NULL,&q,5,6,71,version,12);tbReceive(NULL,&q,4,5,71,id,0);
+    assert(tb.rejected==1 && tb.commandRx==1 && tb.dataRx==1 && tb.empty==1);
+    tbReset();tbReceive(NULL,&q,3,5,70,frames,sizeof frames);tbStep(&q);
+    ms+=18001;tbStep(&q);assert(tb.stopped && !tb.pending);
+    tbReset();tb.sent=tb.offerId=1;id[25]=1;
+    tbRequestId(id+8,18);assert(tb.stopped && !tb.ids);
     puts("TBnpa monitor tests passed");
 }

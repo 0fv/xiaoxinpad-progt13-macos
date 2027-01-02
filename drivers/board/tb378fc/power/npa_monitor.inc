@@ -4,7 +4,10 @@
 enum { tbControl=3, tbData=4, tbCommand=5, tbMaxReads=32, tbVersion=256 };
 static struct TbDiag {
     uint32_t packets, failed, attempts, ctrl, cmd, token, seen, reads, matches, round, pending, phase, sent, retries;
-    uint64_t deadline, due;
+    uint64_t deadline, due, idDeadline;
+    uint32_t bad, unrouted, data, commandRx, dataRx, rejected, empty;
+    unsigned offerId, root, ids, replies;
+    struct {uint8_t name[30], len, queued, root;} id[8];
     int verified, registered, features, stopped;
 } tb;
 static unsigned tbEpoch;
@@ -125,9 +128,64 @@ static void tbFrames(unsigned port,const uint8_t *p,unsigned n) {
         for (unsigned bit=0;bit<8;bit++) crc=(uint16_t)((crc>>1)^((crc&1)?0x8408:0));
     }
 }
+// DIAG ID v1 only. ID 1 belongs to the AP. Names stay on the control channel.
+static void tbRequestId(const uint8_t *p,uint32_t n) {
+    if (!tb.offerId || !tb.sent || n<13 || n>38 || tb32(p)!=1) {
+        IOLog("TBnpa ID unsupported bytes=%u v1=%u\n",n,(unsigned)(n>=4 && tb32(p)==1));
+        tbStop(11);return;
+    }
+    p+=8;n-=8;
+    unsigned len=0;
+    while (len<n && p[len]) {
+        if (p[len]<32 || p[len]>126) {tbStop(12);return;}
+        ++len;
+    }
+    if (len<4 || len==n) {tbStop(12);return;}
+    unsigned i=0;
+    for (;i<tb.ids;++i) {
+        if (tb.id[i].len!=len) continue;
+        unsigned j=0;
+        while (j<len && tb.id[i].name[j]==p[j]) ++j;
+        if (j==len) break;
+    }
+    if (i==8) {tbStop(13);return;}
+    if (i==tb.ids) {
+        ++tb.ids;
+        for (unsigned j=0;j<len;++j) tb.id[i].name[j]=p[j];
+        tb.id[i].len=(uint8_t)len;
+        tb.id[i].root=tbFind(p,len,"root")>=0;
+    }
+    tb.id[i].queued=1;
+}
+static void tbSendIds(QcomQrtr *q) {
+    for (unsigned i=0;i<tb.ids;++i) {
+        if (!tb.id[i].queued) continue;
+        if (tb.replies>=16) {tbStop(14);return;}
+        uint8_t reply[46]={33};
+        reply[4]=(uint8_t)(9+tb.id[i].len);
+        reply[8]=1;
+        reply[12]=(uint8_t)(2+i);
+        for (unsigned j=0;j<tb.id[i].len;++j) reply[16+j]=tb.id[i].name[j];
+        if (qcom_qrtr_send_data(q,tbControl,q->remote_node,tb.ctrl,reply,8u+reply[4])) {tbStop(15);return;}
+        tb.id[i].queued=0;
+        ++tb.replies;
+        if (tb.id[i].root) tb.root=2+i;
+        IOLog("TBnpa ID queued id=%u root=%u\n",2+i,(unsigned)tb.id[i].root);
+    }
+}
+static void tbRoutes(QcomQrtr *q) {
+    IOLog("TBnpa routes data=%u bad=%u unrouted=%u cmdRx=%u dataRx=%u rejected=%u empty=%u\n",
+        q->rx_data-tb.data,q->rx_bad-tb.bad,q->rx_unrouted-tb.unrouted,
+        tb.commandRx,tb.dataRx,tb.rejected,tb.empty);
+}
 static void tbReceive(void *ctx,QcomQrtr *q,uint32_t port,uint32_t node,uint32_t from,
                       const uint8_t *p,uint32_t left) {
     (void)ctx;
+    if (tb.pending && (port==tbCommand || port==tbData)) {
+        if (port==tbCommand) ++tb.commandRx; else ++tb.dataRx;
+        if (!left) ++tb.empty;
+        if (node!=q->remote_node || !from || (port==tbCommand && from!=tb.cmd)) ++tb.rejected;
+    }
     if (tb.stopped || !q->hello_received || node!=q->remote_node || !from || !p) return;
     if (port==tbCommand || port==tbData) {
         if (port==tbData || from==tb.cmd) tbFrames(port,p,left);
@@ -145,8 +203,13 @@ static void tbReceive(void *ctx,QcomQrtr *q,uint32_t port,uint32_t node,uint32_t
         }
         if (type==8 && n>=6 && tb32(p)==n-4) {
             tb.ctrl=from;
+            if (!tb.sent) tb.offerId=(p[5]&0x80)!=0;
             tb.features=(p[4]&0x51)==0x51 && (p[5]&0x20)!=0;
             IOLog("TBnpa features=%#x supported=%d\n",tb16(p+4),tb.features);
+        }
+        if (type==33) {
+            tbRequestId(p,n);
+            if (tb.stopped) return;
         }
         if (type==1 && n>=20 && tb32(p)==1 && tb16(p+4)==255 &&
             tb16(p+6)==77 && n==12u+8u*tb16(p+8)) {
@@ -183,8 +246,16 @@ static void tbStep(QcomQrtr *q) {
         if (retry&1) tb_diag_announce(q,64);
         if (retry&2) tb_diag_announce(q,66);
     }
+    if (tb.sent && tb.offerId) {
+        tbSendIds(q);
+        if (tb.stopped) return;
+        if (!tb.root && now>=tb.idDeadline) {
+            IOLog("TBnpa ID timeout ids=%u registered=%d\n",tb.ids,tb.registered);
+            tbStop(16);return;
+        }
+    }
     if (tb.pending) {
-        if (now>=tb.deadline || tb.phase!=epoch) tbStop(6);
+        if (now>=tb.deadline || tb.phase!=epoch) {tbRoutes(q);tbStop(6);}
         return;
     }
     if (tb.phase!=epoch) {
@@ -196,16 +267,20 @@ static void tbStep(QcomQrtr *q) {
     if (!tb.features) return;
     if (!tb.sent) {
         // Feature exchange, separate command replies, AP framing and QRTR.
-        static const uint8_t caps[]={8,0,0,0,7,0,0,0,3,0,0,0,0x51,0x20,0};
+        uint8_t caps[]={8,0,0,0,7,0,0,0,3,0,0,0,0x51,0x20,0};
+        if (tb.offerId) caps[13]|=0x80;
         if (qcom_qrtr_send_data(q,tbControl,q->remote_node,tb.ctrl,caps,sizeof caps)) {
             if (++tb.retries>=3) tbStop(7);
             tb.due=now+50;
             return;
         }
         tb.sent=1;
+        tb.idDeadline=now+18000;
+        IOLog("TBnpa ID negotiated=%u\n",tb.offerId);
         IOLog("TBnpa capabilities queued\n");
         return;
     }
+    if (tb.offerId && !tb.root) return;
     if (now<tb.due || !tb.registered || !cmd || epoch!=tbPhase()) return;
     uint8_t msg[32]={0x4b,77,1,5,'N','P','A',' ','L','o','g',0};
     uint32_t size=sizeof msg;
@@ -219,6 +294,8 @@ static void tbStep(QcomQrtr *q) {
         size=12;
     }
     if (qcom_qrtr_send_data(q,tbCommand,q->remote_node,cmd,msg,size)) {tbStop(8);return;}
+    tb.data=q->rx_data;tb.bad=q->rx_bad;tb.unrouted=q->rx_unrouted;
+    tb.commandRx=tb.dataRx=tb.rejected=tb.empty=0;
     tb.pending=msg[2]?msg[2]:tbVersion;
     tb.deadline=now+10000;
     if (!tb.verified) IOLog("TBnpa version queued\n");
