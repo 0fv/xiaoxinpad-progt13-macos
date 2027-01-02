@@ -60,7 +60,7 @@ int main(void) {
     tbStep(&q);assert(writes==4 && op==5);
     uint8_t ans[1036]={75,77,5,5};
     const char *line="1275: npa_issue_custom_request (client_name: \"QSH_BLE_ISLAND_MEMORY_VOTE\") (request: 65793) (resource_name: \"/core/uSleep\")";
-    ans[8]=(uint8_t)strlen(line);memcpy(ans+12,line,ans[8]);
+    ans[8]=(uint8_t)strlen(line)+1;memcpy(ans+12,line,ans[8]);
     tbReceive(NULL,&q,5,5,71,ans,13+ans[8]);assert(tb.matches==1);
     tbStep(&q);assert(writes==5);
     ans[8]=0;tbReceive(NULL,&q,5,5,71,ans,13);tbStep(&q);assert(writes==5);
@@ -94,5 +94,24 @@ int main(void) {
     ms+=18001;tbStep(&q);assert(tb.stopped && !tb.pending);
     tbReset();tb.sent=tb.offerId=1;id[25]=1;
     tbRequestId(id+8,18);assert(tb.stopped && !tb.ids);
+    tbReset();
+    const char *records[]={
+        "0x001122334455AABB: npa_complete_request (client_name: \"QSH_BLE_ISLAND_MEMORY_VOTE\") (resource_name: \"/core/uSleep\")",
+        "npa_cancel_request (client_name: \"QSH_BLE_ISLAND_MODE\") (resource_name: \"/core/uSleep\")",
+        "npa_destroy_client (client_name: \"core llc mgr\") (resource_name: \"/uSleep/core/drivers\")",
+        "end npa_destroy_client (client_name: \"core llc mgr\") (resource_name: \"/uSleep/core/drivers\")",
+        "npa_batch_custom_request (client_name: \"QSH_BLE_ISLAND_MEMORY_VOTE\") (request: 0) (mapped: 0) (resource_name: \"/core/uSleep\")",
+        "npa_batch_custom_vector_request (client_name: \"QSH_BLE_ISLAND_MODE\") (resource_name: \"/core/uSleep\")",
+        "npa_issue_custom_request (client_name: \"QSH_BLE_ISLAND_MODE\") (request: 4294967296) (resource_name: \"/core/uSleep\")",
+        "npa_cancel_request (client_name: \"QSH_BLE_ISLAND_MODE\") (resource_name: \"/unrelated\")"};
+    for (unsigned i=0;i<8;i++) {
+        const uint8_t *r=(const uint8_t *)records[i];
+        tbText(r,17);tbText(r+17,(unsigned)strlen(records[i])+1-17);
+    }
+    assert(tb.matches==6 && tb.stats.invalid==2 && tb.stats.lines==8);
+    uint8_t big[1025];memset(big,'x',sizeof big);
+    tbText(big,sizeof big);tbText((const uint8_t *)records[0],(unsigned)strlen(records[0])+1);
+    assert(tb.stats.overflow==1 && tb.matches==6);
+    tbSummary();assert(!tb.stats.events && !tb.used);
     puts("TBnpa monitor tests passed");
 }

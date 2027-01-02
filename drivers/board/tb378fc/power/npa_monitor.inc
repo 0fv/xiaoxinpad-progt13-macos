@@ -1,13 +1,16 @@
 // SPDX-License-Identifier: BSD-2-Clause-Patent
 // Temporary TB378FC DIAG observer. Only feature negotiation, NPA Log lookup
 // and formatted reads. Never enable logging, send masks or dump packet data.
-enum { tbControl=3, tbData=4, tbCommand=5, tbMaxReads=32, tbVersion=256 };
+enum { tbControl=3, tbData=4, tbCommand=5, tbMaxReads=64, tbVersion=256 };
 static struct TbDiag {
     uint32_t packets, failed, attempts, ctrl, cmd, token, seen, reads, matches, round, pending, phase, sent, retries;
     uint64_t deadline, due, idDeadline;
     uint32_t bad, unrouted, data, commandRx, dataRx, rejected, empty;
     unsigned offerId, root, ids, replies;
     struct {uint8_t name[30], len, queued, root;} id[8];
+    struct TbStats {unsigned bytes,lines,npa,resources,ble,core,targets,events,invalid,other,overflow;} stats;
+    uint8_t line[1024];
+    unsigned used,dropping;
     int verified, registered, features, stopped;
 } tb;
 static unsigned tbEpoch;
@@ -34,27 +37,92 @@ static int tbFind(const uint8_t *p,uint32_t n,const char *s) {
     for (uint32_t i=0;i<n;i++) if (p[i]==(uint8_t)*s && tbPrefix(p+i,n-i,s)) return (int)i;
     return -1;
 }
+static int tbHex(uint8_t c) {
+    return (c>='0' && c<='9') || (c>='A' && c<='F') || (c>='a' && c<='f');
+}
 static void tbLine(const uint8_t *p,uint32_t n) {
+    if (!n) return;
+    ++tb.stats.lines;
+    int op=tbFind(p,n,"npa_");
+    if (op>=0) ++tb.stats.npa;
+    if (tbFind(p,n,"/core/uSleep")>=0 || tbFind(p,n,"/uSleep/core/drivers")>=0) ++tb.stats.resources;
+    if (tbFind(p,n,"QSH_BLE")>=0) ++tb.stats.ble;
+    if (tbFind(p,n,"core llc mgr")>=0) ++tb.stats.core;
     int mem=tbFind(p,n,"(client_name: \"QSH_BLE_ISLAND_MEMORY_VOTE\")")>=0;
     int mode=tbFind(p,n,"(client_name: \"QSH_BLE_ISLAND_MODE\")")>=0;
     int core=tbFind(p,n,"(client_name: \"core llc mgr\")")>=0;
-    if (mem+mode+core!=1 || tbFind(p,n,"npa_issue_")<0 ||
-        tbFind(p,n,core?"(resource_name: \"/uSleep/core/drivers\")":"(resource_name: \"/core/uSleep\")")<0) return;
-    int off=tbFind(p,n,"(request: ");
-    if (off<0) return;
-    uint32_t i=(uint32_t)off+10,start=i,v=0;
-    for (;i<n && p[i]>='0' && p[i]<='9';++i) {
-        unsigned d=p[i]-'0';
-        if (v>(UINT32_MAX-d)/10u) return;
-        v=v*10u+d;
+    if (!mem && !mode && !core) return;
+    ++tb.stats.targets;
+    if (op<0 || mem+mode+core!=1 || tbFind(p+op+4,n-op-4,"npa_")>=0 ||
+        tbFind(p,n,core?"(resource_name: \"/uSleep/core/drivers\")":"(resource_name: \"/core/uSleep\")")<0) {
+        ++tb.stats.invalid;return;
     }
-    if (i==start || i>=n || p[i]!=')') return;
-    // Only allow a numeric timestamp prefix, never forward arbitrary text.
-    char stamp[25]={0};
-    for (i=0;i<n && i<24 && p[i]>='0' && p[i]<='9';i++) stamp[i]=(char)p[i];
+    const char *action=NULL;
+    const uint8_t *a=p+op;
+    unsigned left=n-op;
+    int scalar=0;
+    if (tbPrefix(a,left,"npa_complete_request ")) action="complete";
+    else if (tbPrefix(a,left,"npa_cancel_request ")) action="cancel";
+    else if (tbPrefix(a,left,"npa_destroy_client "))
+        action=op>=4 && tbPrefix(a-4,4,"end ")?"destroy_end":"destroy";
+    else if (tbPrefix(a,left,"npa_create_sync_client ") || tbPrefix(a,left,"npa_create_async_client ")) {
+        if (op>=7 && tbPrefix(a-7,7,"FAILED ")) return;
+        action=op>=4 && tbPrefix(a-4,4,"end ")?"created":"create";
+    } else if ((tbPrefix(a,left,"npa_issue_") || tbPrefix(a,left,"npa_batch_")) &&
+               tbFind(a,left,"_request")>=0) {
+        int batch=tbPrefix(a,left,"npa_batch_");
+        scalar=tbFind(a,left,"_vector_request")<0;
+        action=scalar?(batch?"batch":"issue"):(batch?"batch_vector":"vector");
+    } else {++tb.stats.other;return;}
+    uint32_t v=0;
+    if (scalar) {
+        int off=tbFind(p,n,"(request: ");
+        if (off<0) {++tb.stats.invalid;return;}
+        unsigned i=(unsigned)off+10,start=i;
+        for (;i<n && p[i]>='0' && p[i]<='9';++i) {
+            unsigned d=p[i]-'0';
+            if (v>(UINT32_MAX-d)/10u) {++tb.stats.invalid;return;}
+            v=v*10u+d;
+        }
+        if (i==start || i>=n || p[i]!=')') {++tb.stats.invalid;return;}
+    }
+    char stamp[24]={0};
+    unsigned i=0;
+    int hex=tbPrefix(p,n,"0x");
+    if (hex) i=2;
+    while (i<n && i<sizeof stamp-1 && (hex?tbHex(p[i]):(p[i]>='0' && p[i]<='9'))) ++i;
+    if (i>(hex?2u:0u) && i<n && p[i]==':')
+        for (unsigned j=0;j<i;++j) stamp[j]=(char)p[j];
     ++tb.matches;
-    if (tb.matches<=60) IOLog("TBnpa event round=%u seq=%u client=%s value=%#x tick=%s\n",
-        tb.round,tb.matches,mem?"BLE_MEMORY":mode?"BLE_MODE":"CORE_LLC",v,stamp[0]?stamp:"unknown");
+    if (++tb.stats.events<=60) {
+        const char *client=mem?"BLE_MEMORY":mode?"BLE_MODE":"CORE_LLC";
+        if (scalar) IOLog("TBnpa event round=%u seq=%u client=%s op=%s value=%#x tick=%s\n",
+            tb.round,tb.matches,client,action,v,stamp[0]?stamp:"unknown");
+        else IOLog("TBnpa event round=%u seq=%u client=%s op=%s tick=%s\n",
+            tb.round,tb.matches,client,action,stamp[0]?stamp:"unknown");
+    }
+}
+static void tbText(const uint8_t *p,unsigned len) {
+    tb.stats.bytes+=len;
+    for (unsigned i=0;i<len;++i) {
+        if (!p[i] || p[i]=='\n' || p[i]=='\r') {
+            if (!tb.dropping) tbLine(tb.line,tb.used);
+            tb.used=tb.dropping=0;
+        } else if (!tb.dropping) {
+            if (tb.used<sizeof tb.line) tb.line[tb.used++]=p[i];
+            else {++tb.stats.overflow;tb.dropping=1;tb.used=0;}
+        }
+    }
+}
+static void tbSummary(void) {
+    if (!tb.dropping && tb.used && tb.line[tb.used-1]==')') {
+        tbLine(tb.line,tb.used);tb.used=0;
+    }
+    IOLog("TBnpa parse round=%u bytes=%u lines=%u npa=%u resources=%u ble=%u core=%u targets=%u events=%u invalid=%u other=%u overflow=%u tail=%u\n",
+        tb.round,tb.stats.bytes,tb.stats.lines,tb.stats.npa,tb.stats.resources,tb.stats.ble,tb.stats.core,
+        tb.stats.targets,tb.stats.events,tb.stats.invalid,tb.stats.other,tb.stats.overflow,tb.used);
+    tb.stats=(struct TbStats){0};
+    tb.used=tb.dropping=0;
 }
 static void tbReply(const uint8_t *p,uint32_t n) {
     if (!tb.pending || tb.stopped) return;
@@ -72,14 +140,9 @@ static void tbReply(const uint8_t *p,uint32_t n) {
     } else {
         if (len>1024 || len>n-12 || n>1036 || arg!=0) {IOLog("TBnpa read status=%u bytes=%u\n",arg,n);tbStop(3);return;}
         ++tb.reads;
-        uint32_t start=0;
-        for (uint32_t i=0;i<=len;i++) {
-            if (i==len || p[12+i]=='\n' || !p[12+i]) {
-                if (i>start) tbLine(p+12+start,i-start);
-                start=i+1;
-            }
-        }
+        tbText(p+12,len);
         if (!len || tb.reads>=tbMaxReads) {
+            tbSummary();
             IOLog("TBnpa batch=%u reads=%u matched=%u limit=%u\n",tb.round,tb.reads,tb.matches,len!=0);
             tb.due=tb.round==1?sm8750_adsp_now_ms()+20000:UINT64_MAX;
             ++tb.round;tb.reads=0;
@@ -259,7 +322,9 @@ static void tbStep(QcomQrtr *q) {
         return;
     }
     if (tb.phase!=epoch) {
+        if (tb.reads) tbSummary();
         tb.phase=epoch;
+        IOLog("TBnpa resume epoch=%u ms=%llu\n",epoch,(unsigned long long)now);
         tb.reads=0;
         tb.due=0;
         tb.round=3;
