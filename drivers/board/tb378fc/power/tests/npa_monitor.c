@@ -1,37 +1,66 @@
 // SPDX-License-Identifier: BSD-2-Clause-Patent
 #include <assert.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <string.h>
 #include "QcomQrtr.h"
-static int registrations, announcements;
-static void IOLog(const char *s, ...) {
-    registrations += strstr(s,"ULog registration") != NULL;
-    announcements += strstr(s,"DSP DIAG") != NULL;
+static uint64_t ms;
+static uint64_t sm8750_adsp_now_ms(void){return ms;}
+#define IOLog(...) ((void)printf(__VA_ARGS__))
+static unsigned writes,op,refuse;
+int qcom_qrtr_send_data(QcomQrtr *q,uint32_t from,uint32_t node,uint32_t port,const uint8_t *p,uint32_t n) {
+    assert(q->remote_node==node && node==5);
+    if (refuse) return -1;
+    ++writes;
+    if (from==3) {
+        assert(port==70 && n==15 && p[0]==8 && p[12]==0x51);
+        op=8;
+    } else {
+        assert(from==5 && port==71 && p[0]==0x4b && p[1]==77 && p[3]==5);
+        op=p[2];
+        if (op==1) assert(n==32 && !strcmp((const char*)p+4,"NPA Log"));
+        else assert(op==5 && n==12 && p[4]==42 && !p[8]);
+    }
+    return 0;
 }
+static unsigned retries;
+void tb_diag_announce(QcomQrtr *q,uint32_t instance) {assert(q && instance==64);++retries;}
 #include "../npa_monitor.inc"
-
 int main(void) {
-    QcomQrtr q = {0};
-    q.hello_received=1;
-    q.remote_node=5;
-    q.remote_count=1;
-    q.remote[0].service=4097;
-    q.remote[0].instance=65;
-    q.remote[0].node=5;
-    tbDiagServers(&q);
-    tbDiagServers(&q);
-    assert(announcements==1);
-    uint8_t frames[36]={8,0,0,0,0,0,0,0, 1,0,0,0,20,0,0,0,1,0,0,0,255,0,77,0,1,0,0,0,1,0,5,0};
-    for(unsigned n=0;n<sizeof frames;++n) tbDiagControl(NULL,&q,3,5,1,frames,n);
-    tbDiagControl(NULL,&q,3,6,1,frames,sizeof frames);
-    frames[24]=2;
-    tbDiagControl(NULL,&q,3,5,1,frames,sizeof frames);
-    frames[24]=1;
-    frames[12]=255;
-    tbDiagControl(NULL,&q,3,5,1,frames,sizeof frames);
-    frames[12]=20;
-    assert(!registrations);
-    for(unsigned i=0;i<3;i++) tbDiagControl(NULL,&q,3,5,1,frames,sizeof frames);
-    assert(registrations==1);
-    puts("TBnpa control parser tests passed");
+    QcomQrtr q={0};q.hello_received=1;q.remote_node=5;q.remote_count=1;
+    q.remote[0].service=4097;q.remote[0].instance=65;q.remote[0].node=5;q.remote[0].port=71;
+    uint8_t frames[]={8,0,0,0,7,0,0,0,3,0,0,0,81,32,0,
+        1,0,0,0,20,0,0,0,1,0,0,0,255,0,77,0,1,0,0,0,0,5,15,5,0,0,0,0};
+    for(unsigned n=0;n<sizeof frames;n++){
+        tbReset();
+        tbReceive(NULL,&q,3,5,70,frames,n);
+        assert(!tb.registered);
+    }
+    tbReset();
+    tbReceive(NULL,&q,3,6,70,frames,sizeof frames);
+    tb.failed=1;tbStep(&q);assert(!writes && retries==1);
+    tbReceive(NULL,&q,3,5,70,frames,sizeof frames);
+    tbStep(&q);assert(writes==1 && op==8);
+    tbStep(&q);assert(writes==2 && op==1);
+    uint8_t opened[12]={75,77,1,5,42};
+    tbReceive(NULL,&q,5,5,72,opened,12);assert(!tb.token);
+    tbReceive(NULL,&q,5,5,71,opened,12);
+    tbStep(&q);assert(writes==3 && op==5);
+    uint8_t ans[1036]={75,77,5,5};
+    const char *line="1275: npa_issue_custom_request (client_name: \"QSH_BLE_ISLAND_MEMORY_VOTE\") (request: 65793) (resource_name: \"/core/uSleep\")";
+    ans[8]=(uint8_t)strlen(line);memcpy(ans+12,line,ans[8]);
+    tbReceive(NULL,&q,5,5,71,ans,13+ans[8]);assert(tb.matches==1);
+    tbStep(&q);assert(writes==4);
+    ans[8]=0;tbReceive(NULL,&q,5,5,71,ans,13);tbStep(&q);assert(writes==4);
+    tb_diag_power(0);ms=25000;tbStep(&q);assert(writes==4);
+    tb_diag_power(1);tbStep(&q);assert(writes==5 && tb.round==3);
+    ms+=2100;tbStep(&q);assert(tb.stopped);
+    for(unsigned i=0;i<1036;i++){
+        tbReset();tb.pending=5;ans[8]=0;ans[9]=4;
+        tbReply(ans,i);assert(tb.stopped);
+    }
+    tbReset();tbReceive(NULL,&q,3,5,70,frames,sizeof frames);refuse=1;
+    for(unsigned i=0;i<3;i++){ms+=60;tbStep(&q);}
+    assert(tb.stopped && writes==5);
+    puts("TBnpa monitor tests passed");
 }
