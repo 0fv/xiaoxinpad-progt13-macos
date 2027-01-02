@@ -7,12 +7,13 @@ on:
   workflow_dispatch:
     inputs:
       target:
-        description: "Build target (boot = fast kernel+drivers+UEFI ram.img, desktop = desktop RAM + normal boot + ESP + maintenance tools)"
+        description: "Build target (npa-kc = NPA driver iteration on 53277195770, desktop = full persistent build)"
         required: false
         default: "boot"
         type: choice
         options:
           - boot
+          - npa-kc
           - uefi-esp
           - desktop
       layout:
@@ -240,7 +241,25 @@ jobs:
               erhai-macos-build:72bd104aabefd5bd \
               python3 -c 'import runpy, tempfile; from pathlib import Path; kc = runpy.run_path("/project/tools/boot-build-kc.py"); hook = runpy.run_path("/project/tools/boot-hook.py"); fd = Path("/mnt/erhai-build/erhai-esp.fd").read_bytes(); td = tempfile.TemporaryDirectory(); shim = kc["loader_shim"](Path(td.name), len(fd), 0); Path("/mnt/erhai-build/boot-esp-persistent.img").write_bytes(hook["write_v4_boot"](shim + fd))'
           }
-          if [ "$TARGET" = "boot" ]; then
+          if [ "$TARGET" = "npa-kc" ]; then
+            # The host reuses the desktop RAM image from run 53277195770.
+            # Reject unrelated overlay changes that may need new desktop inputs.
+            test "$(git rev-parse HEAD)" = c19de4b5e850b762a1ce3d471b4d2b8133ddfad8
+            overlay=$(git -C ../board-repo ls-tree -r HEAD |
+              grep -Ev '[[:space:]](\.github/|drivers/board/tb378fc/power/(npa_monitor\.inc$|tests/))' |
+              sha256sum | cut -c1-64)
+            test "$overlay" = f2adef2d475d1c79e60d223e6d0c8c17ca5084eb292d4f46f028284eaad2ce7d || {
+                echo "::error::Overlay differs from NPA baseline. Use desktop."
+                exit 1
+              }
+            python3 tools/build collection --persistent-data --board-dir "$BOARD" \
+              --inputs /mnt/erhai-inputs --output /mnt/erhai-build
+            kc=/mnt/erhai-build/kernelcollection-persistent.bin
+            for marker in 'TBnpa control register=' 'TBsleep init entry=' 'LenovoHealthRaw'; do
+              LC_ALL=C grep -aFq "$marker" "$kc" || exit 1
+            done
+            cp "$kc" /mnt/erhai-out/npa-53277195770.kc
+          elif [ "$TARGET" = "boot" ]; then
             python3 tools/build boot --board-dir "$BOARD" --inputs /mnt/erhai-inputs --output /mnt/erhai-build
             python3 tools/build stage0 --board-dir "$BOARD" --inputs /mnt/erhai-inputs --output /mnt/erhai-build --reboot-to-bootloader
             python3 tools/boot-hook.py --no-android --ram \

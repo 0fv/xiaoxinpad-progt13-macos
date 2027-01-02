@@ -4,6 +4,23 @@ import sys
 from apply_power_overlay import patch_once
 
 def apply(directory):
+    # One flag per remote intent. The GLINK worker owns send and completion.
+    glink=directory/"QcomGlink.c"
+    patch_once(directory/"QcomGlink.h","uint8_t valid, busy;} remote",
+               "uint8_t valid, busy, tb_probe;} remote","probe completion flag")
+    patch_once(glink,'#include "QcomGlink.h"', '#include "QcomGlink.h"\n#include <IOKit/IOLib.h>',"probe logging")
+    key="    c->remote[best].busy = 1;"
+    patch_once(glink,key,key+r'''
+    const uint8_t *packet = (const uint8_t *)data;
+    c->remote[best].tb_probe = length == 36 && same_name(c->name, "IPCRTR") &&
+        le32(packet)==1 && le32(packet+4)==1 && le32(packet+12)==5 && le32(packet+20)==4 &&
+        le32(packet+32)==0x05004d4b;
+    if (c->remote[best].tb_probe) IOLog("TBnpa GLINK published\n");''',"probe published")
+    key="                    c->remote[k].busy = 0;"
+    patch_once(glink,key,r'''                    if (c->remote[k].busy && c->remote[k].tb_probe)
+                        IOLog("TBnpa GLINK RX_DONE\n");
+                    c->remote[k].tb_probe = 0;
+'''+key,"probe completion")
     file = directory / "Sm8750Qrtr.c"
     core = directory / "Sm8750Adsp.cpp"
     patch_once(directory/"QcomQrtr.h", "#define QCOM_QRTR_MAX_LOCAL 12u",

@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: BSD-2-Clause-Patent
 // Temporary TB378FC DIAG observer. Only feature negotiation, NPA Log lookup
 // and formatted reads. Never enable logging, send masks or dump packet data.
-enum { tbControl=3, tbData=4, tbCommand=5, tbMaxReads=32 };
+enum { tbControl=3, tbData=4, tbCommand=5, tbMaxReads=32, tbVersion=256 };
 static struct TbDiag {
     uint32_t packets, failed, attempts, ctrl, cmd, token, seen, reads, matches, round, pending, phase, sent, retries;
     uint64_t deadline, due;
-    int registered, features, stopped;
+    int verified, registered, features, stopped;
 } tb;
 static unsigned tbEpoch;
 void tb_diag_power(int awake);
@@ -56,9 +56,13 @@ static void tbLine(const uint8_t *p,uint32_t n) {
 static void tbReply(const uint8_t *p,uint32_t n) {
     if (!tb.pending || tb.stopped) return;
     if (n>=5 && p[0]==0x7e && p[1]==1 && tb16(p+2)==n-5 && p[n-1]==0x7e) {p+=4;n-=5;}
-    if (n<12 || p[0]!=0x4b || p[1]!=77 || tb16(p+2)!=(0x500u|tb.pending)) {tbStop(1);return;}
+    if (n<12 || p[0]!=0x4b || p[1]!=77 || tb16(p+2)!=(0x500u|(tb.pending&255u))) {tbStop(1);return;}
     uint32_t arg=tb32(p+4),len=tb32(p+8);
-    if (tb.pending==1) {
+    if (tb.pending==tbVersion) {
+        if (n!=12 || arg!=1 || len!=0) {tbStop(10);return;}
+        tb.verified=1;
+        IOLog("TBnpa version confirmed 1.0\n");
+    } else if (tb.pending==1) {
         if (n!=12 || !arg || len) {IOLog("TBnpa open status=%u bytes=%u\n",len,n);tbStop(2);return;}
         tb.token=arg;
         IOLog("TBnpa NPA Log opened\n");
@@ -83,7 +87,7 @@ static void tbReply(const uint8_t *p,uint32_t n) {
 // Accept a complete ULog reply only at a frame boundary. The data route
 // also carries unrelated DIAG streams. Do not print or persist their bytes.
 static int tbExpected(const uint8_t *p,unsigned n) {
-    return n>=4 && p[0]==0x4b && p[1]==77 && tb16(p+2)==(0x500u|tb.pending);
+    return n>=4 && p[0]==0x4b && p[1]==77 && tb16(p+2)==(0x500u|(tb.pending&255u));
 }
 static void tbFrames(unsigned port,const uint8_t *p,unsigned n) {
     if (!tb.pending || !n) return;
@@ -205,14 +209,18 @@ static void tbStep(QcomQrtr *q) {
     if (now<tb.due || !tb.registered || !cmd || epoch!=tbPhase()) return;
     uint8_t msg[32]={0x4b,77,1,5,'N','P','A',' ','L','o','g',0};
     uint32_t size=sizeof msg;
-    if (tb.token) {
+    if (!tb.verified) {
+        msg[2]=0;
+        size=4;
+    } else if (tb.token) {
         msg[2]=5;
         for (unsigned i=0;i<4;i++) msg[4+i]=(uint8_t)(tb.token>>(8*i));
         for (unsigned i=8;i<12;i++) msg[i]=0; // formatted text
         size=12;
     }
     if (qcom_qrtr_send_data(q,tbCommand,q->remote_node,cmd,msg,size)) {tbStop(8);return;}
-    tb.pending=msg[2];
+    tb.pending=msg[2]?msg[2]:tbVersion;
     tb.deadline=now+10000;
-    if (!tb.token) IOLog("TBnpa delayed open ms=%llu\n",(unsigned long long)now);
+    if (!tb.verified) IOLog("TBnpa version queued\n");
+    else if (!tb.token) IOLog("TBnpa delayed open ms=%llu\n",(unsigned long long)now);
 }

@@ -18,7 +18,8 @@ int qcom_qrtr_send_data(QcomQrtr *q,uint32_t from,uint32_t node,uint32_t port,co
     } else {
         assert(from==5 && port==71 && p[0]==0x4b && p[1]==77 && p[3]==5);
         op=p[2];
-        if (op==1) assert(n==32 && !strcmp((const char*)p+4,"NPA Log"));
+        if (!op) assert(n==4);
+        else if (op==1) assert(n==32 && !strcmp((const char*)p+4,"NPA Log"));
         else assert(op==5 && n==12 && p[4]==42 && !p[8]);
     }
     return 0;
@@ -41,22 +42,26 @@ int main(void) {
     tb.failed=1;tbStep(&q);assert(!writes && retries==1);
     tbReceive(NULL,&q,3,5,70,frames,sizeof frames);
     tbStep(&q);assert(writes==1 && op==8);
-    tbStep(&q);assert(writes==1);ms=12010;tbStep(&q);assert(writes==2 && op==1);
+    tbStep(&q);assert(writes==1);ms=12010;tbStep(&q);assert(writes==2 && op==0);
+    uint8_t version[12]={75,77,0,5,1};
+    tbReceive(NULL,&q,5,5,71,version,11);assert(!tb.verified);
+    tbReceive(NULL,&q,5,5,71,version,12);assert(tb.verified);
+    tbStep(&q);assert(writes==3 && op==1);
     uint8_t opened[12]={75,77,1,5,42};
     tbReceive(NULL,&q,5,5,72,opened,12);assert(!tb.token);
     uint8_t bundle[22]={126,1,0,0,126,126,1,12,0};
     memcpy(bundle+9,opened,12);bundle[21]=126;
     for(unsigned n=0;n<22;n++){tbReceive(NULL,&q,4,5,77,bundle,n);assert(!tb.token);}
     tbReceive(NULL,&q,4,5,77,bundle,22);
-    tbStep(&q);assert(writes==3 && op==5);
+    tbStep(&q);assert(writes==4 && op==5);
     uint8_t ans[1036]={75,77,5,5};
     const char *line="1275: npa_issue_custom_request (client_name: \"QSH_BLE_ISLAND_MEMORY_VOTE\") (request: 65793) (resource_name: \"/core/uSleep\")";
     ans[8]=(uint8_t)strlen(line);memcpy(ans+12,line,ans[8]);
     tbReceive(NULL,&q,5,5,71,ans,13+ans[8]);assert(tb.matches==1);
-    tbStep(&q);assert(writes==4);
-    ans[8]=0;tbReceive(NULL,&q,5,5,71,ans,13);tbStep(&q);assert(writes==4);
-    tb_diag_power(0);ms=25000;tbStep(&q);assert(writes==4);
-    tb_diag_power(1);tbStep(&q);assert(writes==5 && tb.round==3);
+    tbStep(&q);assert(writes==5);
+    ans[8]=0;tbReceive(NULL,&q,5,5,71,ans,13);tbStep(&q);assert(writes==5);
+    tb_diag_power(0);ms=25000;tbStep(&q);assert(writes==5);
+    tb_diag_power(1);tbStep(&q);assert(writes==6 && tb.round==3);
     ms+=10100;tbStep(&q);assert(tb.stopped);
     for(unsigned i=0;i<1036;i++){
         tbReset();tb.pending=5;ans[8]=0;ans[9]=4;
@@ -64,10 +69,12 @@ int main(void) {
     }
     tbReset();tbReceive(NULL,&q,3,5,70,frames,sizeof frames);refuse=1;
     for(unsigned i=0;i<3;i++){ms+=60;tbStep(&q);}
-    assert(tb.stopped && writes==5);
+    assert(tb.stopped && writes==6);
     uint8_t hdlc[]={75,77,1,5,42,0,0,0,0,0,0,0,203,14,126};
     tbReset();tb.pending=1;
     hdlc[4]^=1;tbFrames(5,hdlc,sizeof hdlc);assert(!tb.token);
     hdlc[4]^=1;tbFrames(5,hdlc,sizeof hdlc);assert(tb.token==42);
+    tbReset();tb.pending=tbVersion;version[4]=2;
+    tbFrames(5,version,12);assert(tb.stopped && !tb.verified);
     puts("TBnpa monitor tests passed");
 }
