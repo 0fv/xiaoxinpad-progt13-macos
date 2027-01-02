@@ -107,6 +107,11 @@ jobs:
           python3 board-repo/drivers/board/tb378fc/power/apply_power_overlay.py \
             erhai/drivers/soc/power
           python3 board-repo/drivers/board/tb378fc/power/apply_sleepstate.py erhai/drivers/soc
+          p=board-repo/drivers/board/tb378fc/power
+          d=erhai/drivers/soc/power/Sm8750Power
+          python3 "$p/apply_npa.py" "$d"
+          cc -std=c11 -Wall -Wextra -Werror -I"$d" "$p/tests/npa_monitor.c" -o /tmp/test-npa
+          /tmp/test-npa
 
       - name: Check TB378FC ADSP sleepstate and resume
         run: python3 board-repo/drivers/board/tb378fc/power/tests/sleepstate.py erhai
@@ -291,7 +296,7 @@ jobs:
               -o /mnt/erhai-out/tb378fc-erhai-desktop-ram.img
             cp /mnt/erhai-build/BOOT.BIN /mnt/erhai-out/BOOT.BIN
             for image in /mnt/erhai-out/{BOOT.BIN,tb378fc-erhai-desktop-ram.img}; do
-              for marker in 'TBsleep init entry=' 'TBsleep %s value=' 'sleepstate_see' 'tb378-sleepstate'; do
+              for marker in 'TBnpa control register=' 'TBsleep init entry=' 'TBsleep %s value=' 'sleepstate_see' 'tb378-sleepstate'; do
                 LC_ALL=C grep -aFq "$marker" "$image" || { echo "Missing $marker in $image"; exit 1; }
               done
               echo "Verified TB378FC sleepstate markers in $image"
