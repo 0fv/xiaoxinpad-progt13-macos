@@ -41,10 +41,13 @@ int main(void) {
     tb.failed=1;tbStep(&q);assert(!writes && retries==1);
     tbReceive(NULL,&q,3,5,70,frames,sizeof frames);
     tbStep(&q);assert(writes==1 && op==8);
-    tbStep(&q);assert(writes==2 && op==1);
+    tbStep(&q);assert(writes==1);ms=12010;tbStep(&q);assert(writes==2 && op==1);
     uint8_t opened[12]={75,77,1,5,42};
     tbReceive(NULL,&q,5,5,72,opened,12);assert(!tb.token);
-    tbReceive(NULL,&q,5,5,71,opened,12);
+    uint8_t bundle[22]={126,1,0,0,126,126,1,12,0};
+    memcpy(bundle+9,opened,12);bundle[21]=126;
+    for(unsigned n=0;n<22;n++){tbReceive(NULL,&q,4,5,77,bundle,n);assert(!tb.token);}
+    tbReceive(NULL,&q,4,5,77,bundle,22);
     tbStep(&q);assert(writes==3 && op==5);
     uint8_t ans[1036]={75,77,5,5};
     const char *line="1275: npa_issue_custom_request (client_name: \"QSH_BLE_ISLAND_MEMORY_VOTE\") (request: 65793) (resource_name: \"/core/uSleep\")";
@@ -54,7 +57,7 @@ int main(void) {
     ans[8]=0;tbReceive(NULL,&q,5,5,71,ans,13);tbStep(&q);assert(writes==4);
     tb_diag_power(0);ms=25000;tbStep(&q);assert(writes==4);
     tb_diag_power(1);tbStep(&q);assert(writes==5 && tb.round==3);
-    ms+=2100;tbStep(&q);assert(tb.stopped);
+    ms+=10100;tbStep(&q);assert(tb.stopped);
     for(unsigned i=0;i<1036;i++){
         tbReset();tb.pending=5;ans[8]=0;ans[9]=4;
         tbReply(ans,i);assert(tb.stopped);
@@ -62,5 +65,9 @@ int main(void) {
     tbReset();tbReceive(NULL,&q,3,5,70,frames,sizeof frames);refuse=1;
     for(unsigned i=0;i<3;i++){ms+=60;tbStep(&q);}
     assert(tb.stopped && writes==5);
+    uint8_t hdlc[]={75,77,1,5,42,0,0,0,0,0,0,0,203,14,126};
+    tbReset();tb.pending=1;
+    hdlc[4]^=1;tbFrames(5,hdlc,sizeof hdlc);assert(!tb.token);
+    hdlc[4]^=1;tbFrames(5,hdlc,sizeof hdlc);assert(tb.token==42);
     puts("TBnpa monitor tests passed");
 }
